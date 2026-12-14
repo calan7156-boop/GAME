@@ -852,7 +852,7 @@
     ctx.restore();
   }
 
-  function renderFighter(ctx, p, i, time, attract, phase, winner, impactFx) {
+  function skeleton(p, i, time, attract, phase, winner, impactFx) {
     const id = Number.isInteger(p.charId) && characters[p.charId] ? p.charId : i;
     const c = characters[id];
     const fighting = phase === 'fight' && !attract;
@@ -869,23 +869,6 @@
     const x = p.x, footY = p.y;
     const settle=ended ? ease(clamp(((p.finishTime||0)-.24)/.33,0,1)) : 0;
     const height = GROUND - footY;
-    halo(ctx, x, GROUND + 2.5, 80 - Math.min(height * .22, 30), 11, c.tint, .23);
-    ctx.save();
-    ctx.translate(x, GROUND + 2);
-    ctx.scale(1, .13);
-    disk(ctx, 0, 0, 43, 'rgba(10,7,23,.64)');
-    ctx.restore();
-    if (dashing) {
-      for (let n = 0; n < 5; n++) {
-        const y = footY - 26 - n * 18;
-        path(ctx, [[x-p.dashDir*(16+n*3),y],[x-p.dashDir*(50+(n%2)*15),y+1]], 'rgba('+c.tint+',.42)', 1.4);
-      }
-    }
-    ctx.save();
-    ctx.translate(x, footY);
-    ctx.scale(weight * p.facing, weight);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
     const stride = !airborne && !dashing ? Math.abs(motion) : 0;
     const strideX = Math.sin(p.walk)*stride, lift = Math.cos(p.walk)*motion;
     const land = fighting ? clamp((p.landing || 0)/.17,0,1) : 0;
@@ -967,6 +950,28 @@
     if(staff) backPalm=[frontPalm[0]-Math.cos(theta)*27,frontPalm[1]-Math.sin(theta)*27];
     const foreElbow=joint(shoulder,frontPalm,23,24,1);
     const backElbow=joint(shoulder,backPalm,22,23,1);
+    return {id,c,fighting,ended,losing,won,airborne,moved,bob,weight,guard,brace,dashing,x,footY,height,land,sink,guardHit,twin,staff,active,rest,poseTime,lean,hip,shoulder,neck,head,backFoot,frontFoot,backKnee,frontKnee,frontPalm,theta,backPalm,backTheta,foreElbow,backElbow,recoil};
+  }
+
+  function renderFighter(ctx,p,i,time,attract,phase,winner,impactFx) {
+    const {id,c,fighting,ended,losing,won,airborne,moved,bob,weight,guard,brace,dashing,x,footY,height,land,sink,guardHit,twin,staff,active,rest,poseTime,lean,hip,shoulder,neck,head,backFoot,frontFoot,backKnee,frontKnee,frontPalm,theta,backPalm,backTheta,foreElbow,backElbow,recoil}=skeleton(p,i,time,attract,phase,winner,impactFx);
+    halo(ctx, x, GROUND + 2.5, 80 - Math.min(height * .22, 30), 11, c.tint, .23);
+    ctx.save();
+    ctx.translate(x, GROUND + 2);
+    ctx.scale(1, .13);
+    disk(ctx, 0, 0, 43, 'rgba(10,7,23,.64)');
+    ctx.restore();
+    if (dashing) {
+      for (let n = 0; n < 5; n++) {
+        const y = footY - 26 - n * 18;
+        path(ctx, [[x-p.dashDir*(16+n*3),y],[x-p.dashDir*(50+(n%2)*15),y+1]], 'rgba('+c.tint+',.42)', 1.4);
+      }
+    }
+    ctx.save();
+    ctx.translate(x, footY);
+    ctx.scale(weight * p.facing, weight);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     if(land>0 && !airborne) {
       for (const direction of [-1,1]) {
         const drift = 29 + (1-land)*28;
@@ -1126,5 +1131,5 @@
     ctx.restore();
   }
 
-  window.ArenaCombat = { create, step, draw, weapons, skills, arts, reverseArts, drawPortrait };
+  window.ArenaCombat = { create, step, draw, skeleton, weapons, skills, arts, reverseArts, drawPortrait };
 })();

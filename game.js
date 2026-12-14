@@ -18,7 +18,29 @@
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const touch = matchMedia('(pointer: coarse), (any-pointer: coarse)').matches || navigator.maxTouchPoints > 0;
   const smallTouchScreen = touch && matchMedia('(pointer: coarse), (max-width: 900px), (max-height: 540px)').matches;
-  const paintFight = window.ArenaCamera.create($('game'));
+  const canvas=$('game');
+  const paintFight=window.ArenaCamera.create(canvas);
+  const depth=$('depth');
+  let useDepth=!!window.Arena3D;
+  try { useDepth=useDepth && localStorage.getItem('neon-depth')!=='off'; } catch {}
+  let depthAvailable=!!window.Arena3D;
+  function depthLabel(){
+    depth.disabled=!depthAvailable;
+    depth.textContent=useDepth?'3D':'2D';
+    depth.title=!depthAvailable?'当前设备使用 2D 兼容画面':useDepth?'切换到 2D 兼容画面':'切换到 3D 画面';
+    depth.setAttribute('aria-label',depth.title);
+    depth.setAttribute('aria-pressed',String(useDepth));
+  }
+  depthLabel();
+  depth.onclick=()=>{
+    useDepth=!useDepth;
+    try { localStorage.setItem('neon-depth',useDepth?'on':'off'); } catch {}
+    const layer=document.querySelector('.arena-depth');
+    if(layer)layer.hidden=!useDepth;
+    depthLabel();
+    window.ArcadeUI?.refreshPortraits();
+    depth.blur();
+  };
   let arena = 0, gear = ['katana','katana'], chars = [0,1], skills = ['dash','step'];
   let state = create(gear,arena,chars,skills);
   let guestReady = false, hostArmed = false, roundId = 0;
@@ -346,8 +368,17 @@
       }
     }
     const t=reducedMotion&&!running?0:now/1000;
-    if(!window.ArcadeUI || window.ArcadeUI.screen()==='fight'){
-      paintFight(imageState,t,!running,dt,arena);
+    const page=window.ArcadeUI?.screen();
+    if(useDepth && (page==='fight'||page==='roster')){
+      if(!window.Arena3D?.draw(canvas,imageState,t,dt,page==='roster')){
+        useDepth=false;
+        depthAvailable=!!window.Arena3D?.available();
+        depthLabel();
+        window.ArcadeUI?.refreshPortraits();
+      }
+    }
+    if(page==='fight'){
+      if(!useDepth)paintFight(imageState,t,!running,dt,arena);
       if (touch && running) {
         const fighters = online ? [imageState.players[room?.isHost ? 0 : 1]] : imageState.players;
         const moves=window.ArenaCombat.skills;

@@ -264,7 +264,7 @@
     else if(page==='fight')setPage('loadout');
     else setPage(page);
   }
-  window.ArcadeUI={sync,screen:()=>page};
+  window.ArcadeUI={sync,screen:()=>page,refreshPortraits:()=>drawPortraits(shell)};
   function mode(online,cpu=false) {
     fx();seat=0;apply('mode',online,cpu);
     if(!game())$(online?'online':'local').click();

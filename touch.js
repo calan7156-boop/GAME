@@ -33,7 +33,7 @@
     document.body.classList.toggle('touch-match',compact);
     if(!compact){restore();return;}
     const rail=document.querySelector('#cabinet .monitor-actions');
-    ['help','sound','ak-match-exit'].forEach(id=>park(document.getElementById(id),rail));
+    ['depth','help','sound','ak-match-exit'].forEach(id=>park(document.getElementById(id),rail));
     const status=document.querySelector('#cabinet .status');
     park(document.getElementById('ak-location'),status);
   }

@@ -34,7 +34,7 @@ body[data-arcade-page=menu] .ak-keytips>span {color:#efe7d8}
 body[data-arcade-page=menu] .ak-keytips kbd {background:#17171ab8;color:#ffe398;border-color:#686050}
 .arcade-on .ak-stage[data-page=menu] {
   height:100svh;min-height:340px;max-height:none;
-  background:#08090d url('./clash.jpg') 68% center/cover no-repeat;
+  background:#08090d url('./clash.jpg?v=6') 68% center/cover no-repeat;
 }
 .ak-stage[data-page=menu] .ak-vignette {
   background:linear-gradient(90deg,rgba(6,6,10,.54),rgba(7,7,12,.22) 28%,transparent 54%);
@@ -91,7 +91,7 @@ body[data-arcade-page=menu] .ak-keytips kbd {background:#17171ab8;color:#ffe398;
 .ak-menu .ak-mode small {margin-right:5px}
 .ak-stage:is([data-page=lobby],[data-page=roster],[data-page=loadout]) {
   height:auto;min-height:calc(100svh - 98px);
-  background:#101016 url('./clash.jpg') center center/cover;
+  background:#101016 url('./clash.jpg?v=6') center center/cover;
 }
 .ak-stage:is([data-page=lobby],[data-page=roster],[data-page=loadout]) .ak-vignette {
   background:linear-gradient(115deg,#120a0be0,#090a10ca 52%,#07141dd9),repeating-linear-gradient(-55deg,#0d1019a1 0 2px,transparent 2px 6px);
@@ -200,4 +200,24 @@ body[data-arcade-page=menu] .ak-keytips kbd {background:#17171ab8;color:#ffe398;
   @keyframes enter {from{opacity:.1;translate:0 10px}}
   @keyframes intro {from{opacity:.2;scale:1.12}}
   @keyframes impact {from{scale:1.55;opacity:.2}}
+}
+#depth {
+  min-height:28px; padding:4px 9px; font:900 italic 14px/1 var(--display);
+  border:1px solid currentColor; transform:skew(-8deg); color:#ebe4d9;
+}
+#depth[aria-pressed=true]{color:#ffda51;background:#281b0b99}
+.arena-depth{pointer-events:none}
+body:has(#depth[aria-pressed=true]) .ak-portrait-slot .ak-portrait-graphic canvas {
+  object-fit:contain; height:94%; top:-3%; filter:drop-shadow(0 8px 10px #0009);
+}
+body:has(#depth[aria-pressed=true]) .ak-portrait-graphic i {
+  background:radial-gradient(ellipse at 50% 50%,color-mix(in srgb,var(--char) 44%,transparent),transparent 71%);
+}
+@media(max-width:600px){
+  .arcade-on .top-inner{gap:5px}
+  .arcade-on .top-actions{gap:9px}
+  .arcade-on .top-actions>.nav-divider{display:none}
+  .arcade-on .top-button#depth{min-height:28px;padding:4px 6px}
+  .arcade-on .topbar .top-button:not(#depth)>span:last-child{display:none}
+  .arcade-on .topbar .top-button:not(#depth){min-width:34px;justify-content:center}
 }
