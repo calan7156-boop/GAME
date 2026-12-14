@@ -237,10 +237,12 @@
     }
     s.wire(data => {
       if (!active?.open) return false;
-      if (active.dataChannel?.bufferedAmount > 512 * 1024) {
+      const queued=active.dataChannel?.bufferedAmount || 0;
+      if (queued>512*1024) {
         s.finish("网络连接过慢，请重新加入");
         return false;
       }
+      if(queued>16*1024 && data.type==='frame' && data.state.phase==='fight' && !data.events.length)return true;
       try { active.send({ arena: 1, type: "game", data }); return true; }
       catch { s.finish("与对手的连接已断开"); return false; }
     }, () => {

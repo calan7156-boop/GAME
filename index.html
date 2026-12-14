@@ -6,15 +6,21 @@
   <meta name="theme-color" content="#0c0d11">
   <meta name="description" content="NEON CLASH 霓虹对决，一款可以邀请朋友参加的双人火柴人格斗街机。">
   <title>NEON CLASH 霓虹对决 · Pixel Arcade</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%23b9fa52'/%3E%3Cpath d='M6 7h5l10 12-4 4L6 12zm20 0v5L12 26l-5-5L21 7z' fill='%230d1110'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%23ffcd36'/%3E%3Cpath d='M6 7h5l10 12-4 4L6 12zm20 0v5L12 26l-5-5L21 7z' fill='%230d1110'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./arcade.css">
+  <link rel="stylesheet" href="./health.css">
+  <link rel="stylesheet" href="./showdown.css">
+  <link rel="preload" as="image" href="./clash.jpg">
   <script defer src="./icons.js"></script>
   <script defer src="./scenery.js"></script>
+  <script defer src="./camera.js"></script>
   <script defer src="./combat.js"></script>
+  <script defer src="./health.js"></script>
   <script defer src="./relay.js"></script>
   <script defer src="./net.js"></script>
   <script defer src="./audio.js"></script>
+  <script defer src="./touch.js"></script>
   <script defer src="./game.js"></script>
   <script defer src="./arcade.js"></script>
 </head>
@@ -22,7 +28,7 @@
   <header class="topbar"><div class="top-inner">
     <a class="brand" href="./" aria-label="Pixel Arcade 首页"><span class="brand-icon" data-i="brand"></span><span>PIXEL<span class="brand-faint"> ARCADE</span></span></a>
     <div class="nav-divider"></div><span class="nav-current"><i></i> 格斗街机</span>
-    <div class="top-actions"><button class="top-button" id="help"><span data-i="key"></span><span>玩法说明</span></button><div class="nav-divider"></div><button class="top-button" id="sound" aria-pressed="true"><span data-i="volume"></span><span>音效 开</span></button></div>
+    <div class="top-actions"><button class="top-button" id="help"><span data-i="key"></span><span>出招表</span></button><div class="nav-divider"></div><button class="top-button" id="sound" aria-pressed="true"><span data-i="volume"></span><span>音效 开</span></button></div>
   </div></header>
   <main class="shell">
     <section class="hero" aria-labelledby="game-title">
@@ -33,7 +39,7 @@
     </section>
     <div class="station">
       <section class="cabinet" id="cabinet" aria-label="对战画面">
-        <div class="monitor-top"><div><i class="live-dot"></i><span>竞技场</span><b>/</b><strong id="stage-name">日落天台</strong></div><small id="stage-code">STAGE 01</small></div>
+        <div class="monitor-top"><div><i class="live-dot"></i><span>竞技场</span><b>/</b><strong id="stage-name">落日云城</strong></div><small id="stage-code">STAGE 01</small></div>
         <div class="screen" id="screen">
           <canvas id="game" width="1000" height="450" aria-label="双人火柴人格斗场"></canvas>
           <div class="hud" aria-label="比分及血量">
@@ -64,7 +70,11 @@
     </div>
     <section class="controls panel" id="controls"><div class="controls-title"><span data-i="key"></span><h2>操作指南</h2></div><div id="control-rows"></div></section>
   </main>
-  <dialog id="guide"><div class="dialog-title"><h2>玩法说明</h2><button id="close-guide" aria-label="关闭"><span data-i="close"></span></button></div><p>把对手的血条打空即可拿下一局。每局 60 秒，时间结束时血量较高的一方获胜，平局重赛。先赢两局的一方赢得整场对决。</p><h3>武器</h3><p>光刃攻速和距离均衡，脉冲棍攻击最远、单次伤害最高，双刃出手最快。按住攻击可以连续出招，按住防御可以格挡，冲刺可快速调整距离。</p><h3>和朋友一起玩</h3><p>共用键盘请选择「同屏对战」。分开设备时选择「好友联机」，创建房间并复制邀请链接。双方选好斗士、武器和身法并准备就绪后开战。联机双方各自使用 P1 键位，也可以使用屏幕上的触控按钮。</p><button class="primary" id="guide-ok"><strong>知道了</strong></button></dialog>
+  <dialog id="guide"><div class="dialog-title"><h2>玩法说明</h2><button id="close-guide" aria-label="关闭"><span data-i="close"></span></button></div><p>每局 60 秒，先赢两局获胜。联机时双方各用 P1 键位。</p>
+    <h3>连招与反击</h3><p>按住攻击连续出招。打中时再点攻击可提前接下一击，也能直接接必杀。即将受击时按防御可精准格挡，近身时让对手露出破绽。</p>
+    <h3>角色必杀</h3><p>烬刃 · 炎牙　突进击飞<br>青岚 · 潮汐　远程气浪<br>紫电 · 雷闪　追身三连击<br>曜影 · 震岳　蓄力破防</p>
+    <p>造成或承受伤害积攒能量，满格后下一次必杀自动强化。必杀冷却 2.6 秒。</p>
+    <button class="primary" id="guide-ok"><strong>知道了</strong></button></dialog>
   <div class="sr-only" role="status" id="announcer"></div>
 </body>
 </html>
