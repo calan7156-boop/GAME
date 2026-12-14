@@ -21,6 +21,13 @@
     {name:'雷闪', description:'高速连击 · 追身', reach:115, windup:.09, active:.31, recovery:.29, damage:6, speed:340, lift:55},
     {name:'震岳', description:'蓄力重击 · 破防', reach:159, windup:.32, active:.13, recovery:.43, damage:23, speed:125, lift:255}
   ];
+  const reverseArts = [
+    {name:'升焰', description:'腾空挑击', reach:98, windup:.105, active:.21, recovery:.33, damage:16, speed:175, lift:457},
+    {name:'退潮', description:'后撤低波', reach:0, windup:.17, active:.12, recovery:.35, damage:12, speed:0, lift:165},
+    {name:'折影', description:'闪身回斩', reach:109, windup:.205, active:.1, recovery:.32, damage:15, speed:0, lift:145},
+    {name:'金钟', description:'架势反击', reach:174, windup:.40, active:.12, recovery:.31, damage:20, speed:0, lift:240}
+  ];
+  const artFor = p => (p.reverse ? reverseArts : arts)[p.charId];
   const skills = {
     dash: { duration: .155, speed: 675, cooldown: .74, evade: .079 },
     step: { duration: .102, speed: 590, cooldown: .40, evade: .035 },
@@ -92,6 +99,8 @@
     return {
       x: i ? 720 : 280, y: GROUND, vx: 0, vy: 0, facing: i ? -1 : 1,
       energy: 0, artCool: 0, special: false, ex: false, artBuffer: 0, artHeld: false,
+      reverse: false, queueReverse: false, shifted: false, riposte: false, originX: 0,
+      airborneStrike: false, follow: 0, guardBuffer: 0, guardHeld: false,
       counter: 0, guardTime: 0, parryCool: 0, hits: 0, streak: 0, chain: 0, strikeIndex: 0,
       hp: 100, weapon: Object.hasOwn(weapons, weapon) ? weapon : 'katana',
       charId: Number.isInteger(charId) && characters[charId] ? charId : i,
@@ -129,20 +138,32 @@
     s.phase = 'roundover';
     s.phaseTime = s.scores.includes(2) ? 1.45 : 2.15;
     s.players.forEach(p => {
+      p.attackTime=-1; p.special=false; p.ex=false; p.hits=0; p.counter=0;
+      p.finishTime=0;
+      p.finishY=p.y;
+      p.finishX=p.x;
       p.guard = false; p.speed = 0; p.dashTime = 0; p.motion = 0; p.brace = 0;
     });
     events.push({ type: 'round', player: win });
   }
 
   function beginAttack(p, target, i, events) {
+    p.airborneStrike = !p.special && (p.y<GROUND-1 || p.vy<0);
     p.attackTime = 0;
+    p.follow=0;
     p.attackHit = false;
-    p.aim = clamp((target.y-p.y)/80,-1,1);
+    p.aim = p.airborneStrike ? clamp((target.y-p.y+15)/75,-1,1) : clamp((target.y-p.y)/80,-1,1);
     p.combo++;
     events.push({ type: 'swing', player: i });
   }
 
   function bufferPresses(p,input,dt) {
+    if(input.special && !p.artHeld) {
+      const direction=input.artDir ?? (Number(!!input.right)-Number(!!input.left));
+      p.queueReverse=direction===-p.facing;
+    }
+    p.guardBuffer=input.guard && !p.guardHeld ? .09 : Math.max(0,p.guardBuffer-dt);
+    p.guardHeld=!!input.guard;
     p.artBuffer = input.special && !p.artHeld ? .18 : Math.max(0,p.artBuffer-dt);
     p.artHeld = !!input.special;
     p.jumpBuffer = input.jump && !p.jumpHeld ? .14 : Math.max(0, (p.jumpBuffer || 0) - dt);
@@ -154,7 +175,7 @@
   }
 
   function moveFighter(p, target, input, dt, i, events) {
-    const art = arts[p.charId];
+    let art = artFor(p);
     const w = p.special ? art : weapons[p.weapon];
     const movementSkill = skills[p.skill] || skills.dash;
     const direction = Number(!!input.right) - Number(!!input.left);
@@ -166,35 +187,45 @@
     p.dashTime = Math.max(0, p.dashTime - dt);
     p.artCool = Math.max(0,p.artCool-dt);
     p.parryCool = Math.max(0,p.parryCool-dt);
+    p.follow = Math.max(0,p.follow-dt);
     p.counter = Math.max(0,p.counter-dt);
     p.streak = Math.max(0,p.streak-dt);
     if (!p.streak) p.hits=0;
-    const cancel = !p.special && p.attackHit && p.attackTime >= w.windup+w.active;
+    const cancel = !p.special && p.attackHit && p.follow>0 && p.attackTime >= w.windup+w.active;
+    const evadeCancel = cancel && p.dashBuffer>0 && !p.dashCool;
+    const guardCancel = !p.special && p.attackTime>=w.windup+w.active+w.recovery*.68 && input.guard;
     const nextStrike = cancel && p.chain<2 && p.attackBuffer>0;
     const cancelArt = cancel && p.artBuffer>0 && !p.artCool;
-    if (nextStrike || cancelArt || p.attackTime >= w.windup+w.active+w.recovery) {
+    if (nextStrike || cancelArt || evadeCancel || guardCancel || p.attackTime >= w.windup+w.active+w.recovery) {
       p.attackTime=-1;
       p.special=false;
       p.ex=false;
-      p.chain=nextStrike ? p.chain+1 : 0;
+      p.chain=nextStrike && !evadeCancel && !cancelArt ? p.chain+1 : 0;
     }
     const free = p.stun === 0 && p.dashTime === 0 && p.attackTime < 0;
     if (free && Math.abs(target.x - p.x) > 2) p.facing = target.x > p.x ? 1 : -1;
     const dash = p.dashBuffer > 0 && p.dashCool === 0;
     const jump = p.jumpBuffer > 0 && ground;
-    p.guard = free && ground && !!input.guard && !jump && !dash;
+    const riposteInput = p.counter>0 && (p.attackBuffer>0 || p.artBuffer>0);
+    if(riposteInput) p.guardBuffer=0;
+    p.guard = free && ground && (input.guard || p.guardBuffer>0) && !jump && !dash && !riposteInput;
     p.guardTime = p.guard ? p.guardTime+dt : 0;
     const braceTarget = p.guard ? 1 : 0;
     p.brace = mix(p.brace || 0,braceTarget,1-Math.exp(-dt*(p.guard ? 36 : 24)));
     if (free && !p.guard) {
       if (p.artBuffer>0 && !p.artCool) {
         p.artBuffer=0; p.attackBuffer=0;
+        p.reverse=p.queueReverse;
+        p.shifted=false; p.riposte=false; p.originX=p.x;
+        art=artFor(p);
         p.special=true; p.ex=p.energy>=100;
         if(p.ex) p.energy=0;
         p.artCool=2.6; p.strikeIndex=0;
         beginAttack(p,target,i,events);
-        events.push({type:p.ex?'super':'skill',player:i});
+        const cue=['flare','tide','bolt','bell'][p.charId];
+        events.push({type:p.ex?'super':cue,player:i});
       } else if (dash) {
+        p.chain=0;
         p.dashBuffer = 0;
         p.dashTime = movementSkill.duration;
         p.dashCool = movementSkill.cooldown;
@@ -205,14 +236,30 @@
         if (input.attack || p.attackBuffer > 0) {
           p.attackBuffer = 0;
           beginAttack(p, target, i, events);
+          if(p.airborneStrike && p.vy>0) p.vy=Math.max(300,p.vy);
+          if(p.chain && Math.abs(target.x-p.x)>55)p.vx=p.facing*135;
         }
       }
     }
     const mobility = p.stun > 0 ? 0 : p.guard ? .19 : p.attackTime >= 0 ? .39 : 1;
     p.speed = p.dashTime > 0 ? p.dashDir * movementSkill.speed : direction * SPEED * mobility;
     if (p.special) {
+      if(p.reverse && !p.shifted && p.attackTime>=art.windup*.6) {
+        p.shifted=true;
+        if(p.charId===0 && ground)p.vy=-440;
+        if(p.charId===1)p.vx=-p.facing*800;
+        if(p.charId===2){
+          const behind=target.x+p.facing*64;
+          const canCross=Math.abs(target.x-p.x)<=210 && behind>=27 && behind<=973;
+          p.x=canCross ? behind : clamp(p.x+p.facing*Math.min(155,Math.max(0,Math.abs(target.x-p.x)-48)),27,973);
+          p.facing=target.x>p.x?1:-1;
+        }
+      }
       const rush = p.attackTime>=art.windup*.55 && p.attackTime<art.windup+art.active;
       p.speed = rush && Math.abs(target.x-p.x)>48 ? p.facing*art.speed : 0;
+    }
+    if(!p.special && p.airborneStrike && p.attackTime>=0 && p.vy>0) {
+      p.speed=p.facing*175;
     }
     p.motion = mix(p.motion || 0,clamp(p.speed*p.facing/SPEED,-1,1),1-Math.exp(-dt*22));
     p.landing = Math.max(0,(p.landing || 0)-dt);
@@ -222,7 +269,11 @@
     p.vy += 1450 * dt;
     p.y = Math.min(GROUND, p.y + p.vy * dt);
     if (p.y >= GROUND) {
-      if (!ground && p.vy>125) p.landing = .17;
+      if (!ground && p.vy>125) {
+        p.landing = .17;
+        if(p.airborneStrike && p.attackHit && !p.special) p.attackTime=-1;
+        p.airborneStrike=false;
+      }
       p.vy = 0;
     }
     if (p.attackTime >= 0) p.attackTime += dt;
@@ -244,14 +295,15 @@
     const move = skills[target.skill] || skills.dash;
     const toTarget = (target.x - p.x) * p.facing;
     if (p.special) {
-      const art=arts[p.charId];
+      const art=artFor(p);
+      if(p.reverse && p.charId===3 && !p.riposte)return null;
       const elapsed=p.attackTime-art.windup;
       if(elapsed<0 || elapsed>art.active || p.charId===1 || toTarget < -10 ||
         toTarget>art.reach || Math.abs(p.y-target.y)>95 || target.dashTime>move.duration-move.evade) return null;
-      const index=p.charId===2 ? Math.min(2,Math.floor(elapsed/.10)) : 0;
+      const index=p.charId===2 && !p.reverse ? Math.min(2,Math.floor(elapsed/.10)) : 0;
       if(index<p.strikeIndex)return null;
       p.strikeIndex=index+1;
-      return {x:target.x,y:target.y-68,art:true,ex:p.ex};
+      return {x:target.x,y:target.y-68,art:true,ex:p.ex,reverse:p.reverse};
     }
     if (p.attackHit || p.attackTime<w.windup || p.attackTime>w.windup+w.active
       || toTarget < -12 || toTarget>w.reach || Math.abs(p.y-target.y)>80
@@ -267,17 +319,32 @@
   function impact(s, i, blocked, at, events) {
     const p = s.players[i], target = s.players[1 - i];
     const w = weapons[p.weapon];
-    if(!at.wave) p.attackHit = true;
-    const art=arts[p.charId];
+    if(!at.wave) {p.attackHit=true; p.follow=0;}
+    const art=(at.reverse ? reverseArts : arts)[p.charId];
+    const stance = target.special && target.reverse && target.charId===3 &&
+      !target.riposte && target.attackTime>=.04 && target.attackTime<reverseArts[3].windup;
+    if(stance) {
+      target.riposte=true;
+      target.attackTime=reverseArts[3].windup-.052;
+      target.facing=p.x>target.x?1:-1;
+      target.counter=.45;
+      target.energy=Math.min(100,target.energy+16);
+      s.freeze=.075;
+      s.effects.push({type:'parry',x:at.x,y:at.y,facing:target.facing,age:0,big:true,player:1-i,charId:3,seed:4});
+      events.push({type:'parry',player:1-i});
+      if(!at.wave){p.attackTime=-1;p.special=false;p.ex=false;p.stun=.20;p.chain=0;}
+      return;
+    }
     const parry=blocked && target.guardTime<=.085 && !target.parryCool;
     if (parry) {
       target.counter=.52;
       target.parryCool=.65;
       target.energy=Math.min(100,target.energy+24);
-      if(!at.wave){p.stun=.33;p.attackTime=-1;p.special=false;p.ex=false;p.vx=-p.facing*190;}
+      if(!at.wave){p.chain=0;p.stun=.33;p.attackTime=-1;p.special=false;p.ex=false;p.vx=-p.facing*190;}
     } else if(at.art && p.charId===3) blocked=false;
     const type = parry?'parry':blocked?'block':'hit';
-    const power=at.art ? Math.round(art.damage*(at.ex?1.65:1)) : w.damage;
+    const finisher=!at.art && p.chain===2;
+    const power=at.art ? Math.round(art.damage*(at.ex?1.65:1)) : w.damage+(finisher?3:0);
     const chip=at.art ? 3 : p.weapon==='staff' ? 2 : 1;
     const damage=parry ? 0 : blocked ? chip : power;
     target.hp=Math.max(0,target.hp-damage);
@@ -289,6 +356,9 @@
       target.attackTime=-1; target.special=false; target.ex=false; target.chain=0;
       target.guard=false; target.hits=0; target.streak=0;
       if(at.art)target.vy=-art.lift;
+      if(finisher) {target.vy=-260;target.vx=facing*365;target.stun=.29;}
+      if(p.airborneStrike && !at.art)p.vy=385;
+      p.follow=at.art ? 0 : .27;
       p.hits++;p.streak=.74;
       if(!at.ex)p.energy=Math.min(100,p.energy+Math.min(30,damage*2));
       target.energy=Math.min(100,target.energy+Math.ceil(damage*1.4));
@@ -297,20 +367,21 @@
     s.freeze=Math.max(s.freeze,parry ? .085 : blocked ? .017 : hitStop);
     s.effects.push({
       type, x: at.x, y: at.y,
-      facing, big:!!at.art, age: 0, player: i, charId: p.charId, seed: p.combo % 13,
+      facing, big:!!at.art || finisher, age: 0, player: i, charId: p.charId, seed: p.combo % 13,
     });
     events.push({ type, player: i });
   }
 
   function updateWaves(s,dt,events) {
     s.players.forEach((p,i)=>{
-      if(p.special && p.charId===1 && !p.strikeIndex && p.attackTime>=arts[1].windup) {
+      if(p.special && p.charId===1 && !p.strikeIndex && p.attackTime>=artFor(p).windup) {
         p.strikeIndex=1;
-        s.waves.push({x:p.x+p.facing*25,y:p.y-67,player:i,facing:p.facing,ex:p.ex});
+        s.waves.push({x:p.x+p.facing*25,y:p.reverse ? GROUND-23 : p.y-67,player:i,facing:p.facing,ex:p.ex,reverse:p.reverse});
       }
     });
     s.waves=s.waves.filter(w=>{
-      w.x+=dt*(w.ex?680:505)*w.facing;
+      const speed=w.reverse ? 625 : 505;
+      w.x+=dt*speed*(w.ex?1.32:1)*w.facing;
       const target=s.players[1-w.player];
       const skill=skills[target.skill];
       if(Math.abs(target.x-w.x)<(w.ex?41:26) && w.y>target.y-132 && w.y<target.y+3 &&
@@ -332,12 +403,25 @@
     s.effects = s.effects.filter(e => e.age < .31);
     if (s.phase === 'matchover') return;
     if (s.phase !== 'fight') {
+      if(s.phase==='roundover') {
+        s.players.forEach((p,i)=>{
+          p.finishTime+=dt;
+          const fall=clamp(p.finishTime/.44,0,1);
+          const defeated=s.winner>=0 && i!==s.winner;
+          const recoil=defeated && p.hp===0 ? Math.sin(fall*Math.PI)*32 : 0;
+          p.y=mix(p.finishY,GROUND,fall*fall)-recoil;
+          if(defeated)p.x=clamp(p.finishX-p.facing*42*(1-(1-fall)**2),34,966);
+        });
+      }
       if (s.phase==='countdown' && s.phaseTime<=.14) {
         s.players.forEach((p,i)=>bufferPresses(p,inputs[i] || {},dt));
       }
       s.phaseTime = Math.max(0, s.phaseTime - dt);
       if (s.phaseTime === 0) {
-        if (s.phase === 'roundover') newRound(s);
+        if (s.phase === 'roundover') {
+          if(s.scores.includes(2))s.phase='matchover';
+          else newRound(s);
+        }
         else {
           s.phase = 'fight';
           s.players.forEach(p => { p.jumpHeld=false; p.dashHeld=false; p.attackHeld=false; });
@@ -675,8 +759,29 @@
   }
 
   function artPose(p,rest) {
-    const art=arts[p.charId], t=p.attackTime;
+    const art=artFor(p), t=p.attackTime;
     const load=key(-9,-105,-2.45,-15,12,-7);
+    if(p.reverse) {
+      const windups=[
+        key(20,-32,.65,-6,20,-6),
+        key(-10,-60,-1.45,-16,7,-4),
+        key(-14,-63,-2.92,12,17,11),
+        key(21,-54,-1.42,-8,11,6)
+      ];
+      const start=windups[p.charId];
+      const arc=clamp((t-art.windup)/art.active,0,1);
+      const end=[
+        key(42-24*arc,-65-53*arc,-.25-1.4*arc,12-14*arc,2-6*arc,13),
+        key(43,-34,.24,9,16,11),
+        key(54,-82+38*arc,-.58+arc,22,14,18),
+        key(50,-77,-.02,17,10,16)
+      ][p.charId];
+      const hold=p.charId===3 ? .28 : art.windup*.58;
+      if(t<hold)return blendKey(rest,start,ease(clamp(t/Math.min(.085,hold),0,1)));
+      if(p.charId===3 && !p.riposte) return blendKey(start,rest,ease(clamp((t-art.windup)/.22,0,1)));
+      if(t<art.windup)return blendKey(start,end,ease((t-hold)/(art.windup-hold)));
+      return blendKey(end,rest,ease(clamp((t-art.windup-art.active)/art.recovery,0,1)));
+    }
     const arc=clamp((t-art.windup)/art.active,0,1);
     const turns=[.48-1.66*arc,-.08,Math.sin(arc*Math.PI*6)*.68,-1.15+1.56*arc];
     const strike=key(46,-66+turns[p.charId]*28,turns[p.charId],21,8,14);
@@ -686,7 +791,29 @@
   }
 
   function drawArt(ctx,p,c) {
-    const art=arts[p.charId], t=p.attackTime-art.windup;
+    const art=artFor(p), t=p.attackTime-art.windup;
+    if(p.reverse && p.charId===3){
+      ctx.save();
+      ctx.translate(2,-63);
+      ctx.globalAlpha=clamp(1-Math.max(0,t)*5,0,1);
+      ctx.shadowColor=c.light;ctx.shadowBlur=13;
+      if(!p.riposte) {
+        for(const r of [51,58]){
+          ctx.beginPath();ctx.arc(0,0,r,-1.34,1.34);
+          ctx.strokeStyle=r===51?c.bright:c.light;ctx.lineWidth=r===51?3:1.5;ctx.stroke();
+        }
+        for(let j=-2;j<=2;j++){
+          const x=58*Math.cos(j*.48),y=58*Math.sin(j*.48);
+          poly(ctx,[[x-4,y],[x,y-7],[x+4,y],[x,y+7]],c.bright);
+        }
+      } else {
+        for(let j=-2;j<=2;j++){
+          const y=j*21;
+          poly(ctx,[[8,y*.28],[68,y-8],[165-Math.abs(y),y*1.25],[68,y+7]],j%2?c.light:c.bright);
+        }
+      }
+      ctx.restore();return;
+    }
     ctx.save();
     if(t<0) {
       halo(ctx,0,-65,82,101,c.tint,.72);
@@ -697,7 +824,13 @@
     } else if(t<art.active+.14) {
       ctx.globalAlpha=clamp(1-(t-art.active)/.14,0,1);
       ctx.shadowColor=c.light;ctx.shadowBlur=p.ex?24:11;
-      if(p.charId===2) {
+      if(p.reverse && p.charId===0) {
+        for(let j=0;j<4;j++) {
+          ctx.save();ctx.translate(9*j,6*j);
+          shape(ctx,'M-24 15 Q124 -62 11 -164 Q57 -75 -24 15 Z',j%2?c.bright:c.light);
+          ctx.restore();
+        }
+      } else if(p.charId===2) {
         for(let j=0;j<3;j++){
           const z=Math.sin(t*55+j)*26;
           path(ctx,[[-40,-32-j*23],[36,-58+z],[59,-51-z],[111,-93+z]],c.light,5);
@@ -719,7 +852,7 @@
     ctx.restore();
   }
 
-  function renderFighter(ctx, p, i, time, attract, phase, winner, impactFx) {
+  function skeleton(p, i, time, attract, phase, winner, impactFx) {
     const id = Number.isInteger(p.charId) && characters[p.charId] ? p.charId : i;
     const c = characters[id];
     const fighting = phase === 'fight' && !attract;
@@ -733,8 +866,95 @@
     const weight = attract ? 1.20 : FIGHTER_SCALE;
     const guard = fighting && p.guard, brace = fighting ? (p.brace ?? Number(guard)) : 0;
     const dashing = fighting && p.dashTime > 0;
-    const x = p.x, footY = ended ? GROUND : p.y;
+    const x = p.x, footY = p.y;
+    const settle=ended ? ease(clamp(((p.finishTime||0)-.24)/.33,0,1)) : 0;
     const height = GROUND - footY;
+    const stride = !airborne && !dashing ? Math.abs(motion) : 0;
+    const strideX = Math.sin(p.walk)*stride, lift = Math.cos(p.walk)*motion;
+    const land = fighting ? clamp((p.landing || 0)/.17,0,1) : 0;
+    const sink = Math.sin(Math.PI*land)*8;
+    const bob = ended ? 0 : breath*1.20 + Math.abs(Math.sin(p.walk*2))*stride*2.2;
+    const recoil = fighting && p.stun>0 ? clamp(p.stun/.14,0,1) : 0;
+    const guardHit = guard ? clamp(p.flash/.07,0,1) : 0;
+    const dashLean = dashing ? p.dashDir*p.facing : 0;
+    const rising = airborne ? clamp(-p.vy/500,-1,1) : 0;
+    const twin = p.weapon==='twin', staff = p.weapon==='staff';
+    const active = !attract && !losing && p.attackTime>=0;
+    const rearStrike = active && !p.special && twin && p.combo%2===0;
+    const stance=[4,-5,7,-2][id];
+    const idleLean = stance+5*motion + 15*dashLean - 18*recoil - brace*(3+3*guardHit);
+    const idleDrop = [2,0,7,4][id]+sink + 8*brace + 10*Math.abs(dashLean) + recoil*2 + bob;
+    const raised = (id===1 || id===3) && !staff;
+    const leadRest = key((raised?26:33)+idleLean, (raised?-74:-58)+idleDrop,
+      staff ? -.56 : raised ? -1.04 : -.53, idleLean,idleDrop);
+    const rearRest = key((twin?3:-14)+idleLean, (twin?-69:-57)+idleDrop, -2.04,idleLean,idleDrop);
+    const rest = rearStrike ? rearRest : leadRest;
+    const poseTime = active && !p.special ? impactPoseTime(p,impactFx) : 0;
+    const pose = active && p.special ? artPose(p,rest) : active ? attackPose(p,poseTime,rest) : rest;
+    if(active && !p.special) {
+      const w=weapons[p.weapon];
+      const drive=Math.sin(Math.PI*clamp(p.attackTime/(w.windup+w.active+.13),0,1));
+      if(p.airborneStrike) {
+        pose.lean+=drive*13;
+        pose.drop+=drive*5;
+      } else if(p.chain===2) {
+        pose.lean+=drive*7;
+        pose.drop-=drive*8;
+        pose.plant+=drive*8;
+      }
+    }
+    const lean = losing ? mix(-22,-10,settle) : pose.lean;
+    const drop = losing ? mix(0,28,settle) : pose.drop;
+    const load = pose.plant;
+    const hip = [-1+lean*.30+strideX*2,-47+drop];
+    const shoulder = [6+lean,-85+drop+Math.abs(lean)*.13];
+    const neck = [shoulder[0]+.5,shoulder[1]-3];
+    const head = [neck[0]+2-recoil*4+(losing?5:0),neck[1]-16+(losing?5:0)];
+    let backFoot = [-40-strideX*25-load*.38,-2-Math.max(0,-lift)*14];
+    let frontFoot = [34+strideX*23+load,-2-Math.max(0,lift)*15];
+    if(airborne) {
+      if(active && p.special && p.reverse && id===0) {
+        backFoot=[-18,-4];frontFoot=[12,-41];
+      } else if(active && p.airborneStrike) {
+        backFoot=[-43,-26];frontFoot=[43,-10];
+      } else {
+        backFoot=[-38-rising*5,-14-rising*9];
+        frontFoot=[29+rising*3,-21-rising*16];
+      }
+    } else if(dashing) {
+      backFoot=[-46,-4]; frontFoot=[38,-5];
+    } else if(losing) {
+      backFoot=point([-26,-19],[-41,-2],settle);
+      frontFoot=point([39,-13],[29,-2],settle);
+    }
+    const backKnee = point(joint(hip,backFoot,33,33,-1),[-19,-4],losing ? settle : 0);
+    const frontKnee = joint(hip,frontFoot,32,32,-1);
+    let frontPalm=rearStrike ? point(leadRest.grip,[13+lean,-69+drop],Math.min(1,Math.abs(load)*.08)) : pose.grip;
+    let theta=rearStrike ? leadRest.angle-.8*Math.min(1,Math.abs(load)*.08) : pose.angle;
+    let backPalm=rearStrike ? pose.grip : [rearRest.grip[0] - load*.42, rearRest.grip[1]+load*.2];
+    let backTheta=rearStrike ? pose.angle : rearRest.angle+breath*.05;
+    if (!active) {
+      frontPalm=point(frontPalm,[25-guardHit*5,-64+sink+bob],brace);
+      theta=mix(theta,-1.34,brace);
+      backPalm=point(backPalm,[16,-72+sink+bob],brace);
+      backTheta=mix(backTheta,-.75,brace);
+      if(losing) {
+        frontPalm=point([15,-73],[18,-22],settle);theta=mix(-.72,.27,settle);
+        backPalm=point([-49,-80],[-28,-23],settle);backTheta=-2.87;
+      } else if(won) {
+        const victory=ease(clamp(((p.finishTime||0)-.38)/.42,0,1));
+        frontPalm=point(frontPalm,[[32,-112],[44,-81],[34,-96],[5,-119]][id],victory);
+        theta=mix(theta,[-1.12,-.18,-.82,-1.47][id],victory);
+      }
+    }
+    if(staff) backPalm=[frontPalm[0]-Math.cos(theta)*27,frontPalm[1]-Math.sin(theta)*27];
+    const foreElbow=joint(shoulder,frontPalm,23,24,1);
+    const backElbow=joint(shoulder,backPalm,22,23,1);
+    return {id,c,fighting,ended,losing,won,airborne,moved,bob,weight,guard,brace,dashing,x,footY,height,land,sink,guardHit,twin,staff,active,rest,poseTime,lean,hip,shoulder,neck,head,backFoot,frontFoot,backKnee,frontKnee,frontPalm,theta,backPalm,backTheta,foreElbow,backElbow,recoil};
+  }
+
+  function renderFighter(ctx,p,i,time,attract,phase,winner,impactFx) {
+    const {id,c,fighting,ended,losing,won,airborne,moved,bob,weight,guard,brace,dashing,x,footY,height,land,sink,guardHit,twin,staff,active,rest,poseTime,lean,hip,shoulder,neck,head,backFoot,frontFoot,backKnee,frontKnee,frontPalm,theta,backPalm,backTheta,foreElbow,backElbow,recoil}=skeleton(p,i,time,attract,phase,winner,impactFx);
     halo(ctx, x, GROUND + 2.5, 80 - Math.min(height * .22, 30), 11, c.tint, .23);
     ctx.save();
     ctx.translate(x, GROUND + 2);
@@ -752,61 +972,6 @@
     ctx.scale(weight * p.facing, weight);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    const stride = !airborne && !dashing ? Math.abs(motion) : 0;
-    const strideX = Math.sin(p.walk)*stride, lift = Math.cos(p.walk)*motion;
-    const land = fighting ? clamp((p.landing || 0)/.17,0,1) : 0;
-    const sink = Math.sin(Math.PI*land)*8;
-    const bob = ended ? 0 : breath*1.20 + Math.abs(Math.sin(p.walk*2))*stride*2.2;
-    const recoil = fighting && p.stun>0 ? clamp(p.stun/.14,0,1) : 0;
-    const guardHit = guard ? clamp(p.flash/.07,0,1) : 0;
-    const dashLean = dashing ? p.dashDir*p.facing : 0;
-    const rising = airborne ? clamp(-p.vy/500,-1,1) : 0;
-    const twin = p.weapon==='twin', staff = p.weapon==='staff';
-    const active = !attract && !losing && p.attackTime>=0;
-    const rearStrike = active && !p.special && twin && p.combo%2===0;
-    const idleLean = 5*motion + 15*dashLean - 18*recoil - brace*(3+3*guardHit);
-    const idleDrop = sink + 8*brace + 10*Math.abs(dashLean) + recoil*2 + bob;
-    const raised = i===1 && !staff;
-    const leadRest = key((raised?26:33)+idleLean, (raised?-74:-58)+idleDrop,
-      staff ? -.56 : raised ? -1.04 : -.53, idleLean,idleDrop);
-    const rearRest = key((twin?3:-14)+idleLean, (twin?-69:-57)+idleDrop, -2.04,idleLean,idleDrop);
-    const rest = rearStrike ? rearRest : leadRest;
-    const poseTime = active && !p.special ? impactPoseTime(p,impactFx) : 0;
-    const pose = active && p.special ? artPose(p,rest) : active ? attackPose(p,poseTime,rest) : rest;
-    const lean = losing ? -10 : pose.lean;
-    const drop = losing ? 28 : pose.drop;
-    const load = pose.plant;
-    const hip = [-1+lean*.30+strideX*2,-47+drop];
-    const shoulder = [6+lean,-85+drop+Math.abs(lean)*.13];
-    const neck = [shoulder[0]+.5,shoulder[1]-3];
-    const head = [neck[0]+2-recoil*4+(losing?5:0),neck[1]-16+(losing?5:0)];
-    let backFoot = [-40-strideX*25-load*.38,-2-Math.max(0,-lift)*14];
-    let frontFoot = [34+strideX*23+load,-2-Math.max(0,lift)*15];
-    if(airborne) {
-      backFoot=[-38-rising*5,-14-rising*9];
-      frontFoot=[29+rising*3,-21-rising*16];
-    } else if(dashing) {
-      backFoot=[-46,-4]; frontFoot=[38,-5];
-    } else if(losing) {
-      backFoot=[-41,-2]; frontFoot=[29,-2];
-    }
-    const backKnee = losing ? [-19,-4] : joint(hip,backFoot,33,33,-1);
-    const frontKnee = joint(hip,frontFoot,32,32,-1);
-    let frontPalm=rearStrike ? point(leadRest.grip,[13+lean,-69+drop],Math.min(1,Math.abs(load)*.08)) : pose.grip;
-    let theta=rearStrike ? leadRest.angle-.8*Math.min(1,Math.abs(load)*.08) : pose.angle;
-    let backPalm=rearStrike ? pose.grip : [rearRest.grip[0] - load*.42, rearRest.grip[1]+load*.2];
-    let backTheta=rearStrike ? pose.angle : rearRest.angle+breath*.05;
-    if (!active) {
-      frontPalm=point(frontPalm,[25-guardHit*5,-64+sink+bob],brace);
-      theta=mix(theta,-1.34,brace);
-      backPalm=point(backPalm,[16,-72+sink+bob],brace);
-      backTheta=mix(backTheta,-.75,brace);
-      if(losing){frontPalm=[18,-22];theta=.27;backPalm=[-28,-23];backTheta=-2.87;}
-      else if(won){frontPalm=[26,-81];theta=-.91;}
-    }
-    if(staff) backPalm=[frontPalm[0]-Math.cos(theta)*27,frontPalm[1]-Math.sin(theta)*27];
-    const foreElbow=joint(shoulder,frontPalm,23,24,1);
-    const backElbow=joint(shoulder,backPalm,22,23,1);
     if(land>0 && !airborne) {
       for (const direction of [-1,1]) {
         const drift = 29 + (1-land)*28;
@@ -886,6 +1051,11 @@
     ctx.save();
     ctx.translate(effect.x, effect.y);
     const size=effect.big?1.65:1;
+    if(effect.type==='parry'){
+      ctx.beginPath();ctx.arc(0,0,16+64*k,0,Math.PI*2);
+      ctx.lineWidth=4*(1-k);ctx.strokeStyle='rgba(255,246,153,'+(1-k)+')';ctx.stroke();
+      path(ctx,[[-9,46*(1-k)],[9,-46*(1-k)]],'#fffbd6',2.8);
+    }
     ctx.scale(effect.facing*size,size);
     ctx.globalAlpha = 1 - k;
     halo(ctx, 0, 0, (1 - k) * 28 + 1, (1 - k) * 22 + 1, c.tint, .61);
@@ -913,6 +1083,16 @@
     for (let i = 0; i < 2; i++) {
       const p=s.players[i];
       const fx=p.attackHit ? s.effects.find(e=>e.player===i && e.seed===p.combo%13) : null;
+      const blink=p.special && p.reverse && p.charId===2 && p.shifted && p.attackTime<.36;
+      if(blink || p.dashTime>0) {
+        ctx.save();
+        const start=blink ? p.originX : p.x-p.dashDir*48;
+        for(let n=1;n<=3;n++){
+          ctx.globalAlpha=(4-n)*.09;
+          renderFighter(ctx,{...p,x:mix(p.x,start,n/3),special:false,attackTime:-1,dashTime:0},i,time,attract,s.phase,s.winner,null);
+        }
+        ctx.restore();
+      }
       renderFighter(ctx,p,i,time,attract,s.phase,s.winner,fx);
     }
     if (attract || s.phase === 'countdown' || s.phase === 'fight') {
@@ -935,7 +1115,13 @@
     if(s.phase==='fight')for(const wave of s.waves) {
       ctx.save();ctx.translate(wave.x,wave.y);
       const size=wave.ex?1.45:1;
-      ctx.scale(wave.facing*size,size);
+      ctx.scale(wave.facing*size,wave.reverse ? size*.72 : size);
+      if(wave.reverse){
+        for(let n=0;n<4;n++){
+          const dx=-20-n*18;
+          path(ctx,[[dx,22],[dx-13,12+Math.sin(time*25+n)*6]],'#97efff',2);
+        }
+      }
       halo(ctx,0,0,61,42,'31,218,255',.9);
       shape(ctx,'M-65 -14 Q21 -45 24 1 Q17 39 -63 14 L-22 4 L-50 -2 L-10 -5 Z','#0dd9ff','#cffaff',2);
       shape(ctx,'M-45 -8 Q24 -18 15 3 Q9 14 -30 8 L-6 1 Z','#fff');
@@ -945,5 +1131,5 @@
     ctx.restore();
   }
 
-  window.ArenaCombat = { create, step, draw, weapons, skills, arts, drawPortrait };
+  window.ArenaCombat = { create, step, draw, skeleton, weapons, skills, arts, reverseArts, drawPortrait };
 })();

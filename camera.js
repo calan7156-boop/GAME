@@ -82,7 +82,7 @@
         window.ArenaScenery.draw(panorama,arena,time);
         const scene=panorama.canvas, extraSky=.69*extension;
         // Extend the sky above the skyline while keeping the sun and figures in world coordinates.
-        ctx.imageSmoothingEnabled=false;
+        ctx.imageSmoothingEnabled=true;
         upperSky(ctx,arena,extraSky);
         ctx.drawImage(scene,0,0,1000,396,0,0,1000,396);
         ctx.drawImage(scene,0,396,1000,54,0,396,1000,54+extension-extraSky);
@@ -97,6 +97,7 @@
         ctx.fillStyle='rgba(9,6,24,.42)';
         ctx.fillRect(-500,-1500,2000,3000);
       }
+      window.ArenaScenery.footprints(ctx,state,time);
       window.ArenaCombat.draw(ctx,state,time,attract);
       ctx.restore();
     };

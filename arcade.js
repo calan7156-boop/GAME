@@ -142,7 +142,9 @@
       drawPortraits(el);castKey=stamp;
     }
     const art=window.ArenaCombat.arts[selectedChar(seat)];
-    $('art-note').textContent=art.name+'  /  '+art.description;
+    const reverse=window.ArenaCombat.reverseArts[selectedChar(seat)];
+    $('art-note').textContent=art.name+'  /  后退＋必杀 · '+reverse.name;
+    $('art-note').title=art.description+' / '+reverse.description;
     primary($('ak-roster-next'),!isOnline()&&seat===0?(state.cpu?'选择电脑对手':'确认 P1 · 选择 P2'):'确认斗士');
   }
   function kitColumn(i) {
@@ -156,7 +158,14 @@
   function loadout() {
     let stamps=[0,1].map(i=>[selectedChar(i),state.gear?.[i],state.skills?.[i],state.role,state.cpu,state.guestReady,state.hostArmed].join()).join('|');
     if(kitKeys[0]!==stamps){
-      const el=$('ak-kits');el.innerHTML=kitColumn(0)+kitColumn(1);drawPortraits(el);
+      const el=$('ak-kits');
+      const focus=el.contains(document.activeElement) ? document.activeElement.dataset : null;
+      el.innerHTML=kitColumn(0)+kitColumn(1);
+      drawPortraits(el);
+      if(focus){
+        const kind=focus.weapon?'weapon':'skill';
+        el.querySelector('[data-slot="'+focus.slot+'"][data-'+kind+'="'+focus[kind]+'"]')?.focus({preventScroll:true});
+      }
       el.querySelectorAll('[data-weapon]').forEach(b=>b.onclick=()=>{
         const select=$('weapons').querySelectorAll('select')[+b.dataset.slot];
         if(select.disabled)return;
@@ -255,7 +264,7 @@
     else if(page==='fight')setPage('loadout');
     else setPage(page);
   }
-  window.ArcadeUI={sync,screen:()=>page};
+  window.ArcadeUI={sync,screen:()=>page,refreshPortraits:()=>drawPortraits(shell)};
   function mode(online,cpu=false) {
     fx();seat=0;apply('mode',online,cpu);
     if(!game())$(online?'online':'local').click();
