@@ -112,7 +112,21 @@
         voice('triangle',230,45,.51,.42,.16,side);
         voice('noise',490,6500,.26,.23,0,side);
         break;
-      case 'skill':
+      case 'tide':
+        voice('noise',800,4600,.31,.29,0,side);
+        voice('sine',670,118,.34,.17,.08,side);
+        break;
+      case 'bolt':
+        for(let n=0;n<3;n++){
+          voice('square',1250-210*n,180,.058,.07,n*.113,side);
+          voice('noise',6500,1800,.075,.23,n*.113,side);
+        }
+        break;
+      case 'bell':
+        voice('sine',242,227,.53,.32,0,side);
+        voice('triangle',725,695,.38,.13,.02,side);
+        break;
+      case 'flare':
         voice('sine',120,620,.14,.28,0,side);
         voice('noise',4900,370,.22,.33,.10,side);
         break;

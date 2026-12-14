@@ -26,7 +26,7 @@
   let frameId=0, inputId=0, ack=0, historyInputs=[], lastReceived=0, interval=40;
   let prediction = null, lastPing = 0, latency = null;
   let invited = new URLSearchParams(location.search).has('room');
-  const impulseActions = ['jump','dash','attack','special'];
+  const impulseActions = ['jump','dash','attack','special','guard'];
   let localImpulses = [fresh(),fresh()], remoteImpulses = fresh();
   let online = false, running = false, paused = false, enabled = true;
   let room = null, ready = false, pending = false, attempt = 0, statusText = '';
@@ -42,6 +42,11 @@
       if (action) result[action] = true;
     }
     return result;
+  }
+  function recordPress(presses,action,input) {
+    if(!impulseActions.includes(action))return;
+    presses[action]=true;
+    if(action==='special')presses.artDir=Number(!!input.right)-Number(!!input.left);
   }
   function clearInputs() {
     keys.clear();
@@ -64,7 +69,7 @@
       guestReady,hostArmed,invited,latency,code:room?.code||''};
   }
   function pushSetup() {
-    send({type:'setup',version:4,arena,gear,chars,skills,guestReady,hostArmed});
+    send({type:'setup',version:5,arena,gear,chars,skills,guestReady,hostArmed});
   }
   function canPick(slot) {
     return (slot===0||slot===1) && (!running||state.phase==='matchover') && (!online || (ready && slot===(room.isHost?0:1)));
@@ -172,7 +177,7 @@
     if (touch) window.ArenaTouch.build($('touch-deck'), seats, (i,action,pressed) => {
       if (pressed && (!running || paused || state.phase==='matchover' || $('guide').open || $('ak-result')?.hidden===false)) return;
       touchHeld[i][action] = pressed;
-      if (pressed && impulseActions.includes(action)) localImpulses[i][action] = true;
+      if (pressed) recordPress(localImpulses[i],action,playerInputs(i));
       transmitInput(true);
     });
   }
@@ -210,7 +215,9 @@
   });
   function updateMeters(){
     state.players.forEach((p,i)=>{
-      const ui=gauges[i], art=window.ArenaCombat.arts[p.charId];
+      const ui=gauges[i];
+      const reverse=p.special ? p.reverse : p.speed*p.facing<0 && !p.stun && !p.dashTime;
+      const art=(reverse ? window.ArenaCombat.reverseArts : window.ArenaCombat.arts)[p.charId];
       const energy=Math.floor(p.energy);
       const label=(p.energy>=100?'EX · ':'')+art.name+(p.artCool>0?'  '+p.artCool.toFixed(1):'');
       if(ui.label.textContent!==label)ui.label.textContent=label;
@@ -218,7 +225,10 @@
         ui.fill.style.width=energy+'%';ui.energy=energy;
         ui.meter.classList.toggle('full',energy>=100);
       }
-      const combo=p.counter>0?'PARRY':p.streak>0 && p.hits>1?p.hits+' HITS':p.special && p.ex?'EX '+art.name:'';
+      let combo='';
+      if(p.special && p.attackTime<.48)combo=(p.ex?'EX ':'')+art.name;
+      if(p.streak>0 && p.hits>1)combo=p.hits+' HITS';
+      if(p.counter>0)combo=p.special && p.riposte?'金钟反击':'PARRY';
       if(ui.combo.textContent!==combo)ui.combo.textContent=combo;
     });
   }
@@ -282,7 +292,11 @@
     const decision=Math.random();
     cpuInput={};
     if((human.attackTime>=0 && distance<165 || state.waves.some(w=>w.player===0 && Math.abs(w.x-bot.x)<145)) && decision<.56)cpuInput.guard=true;
-    else if(!bot.artCool && distance<(bot.charId===1?590:175) && decision<.32)cpuInput.special=true;
+    else if(!bot.artCool && distance<(bot.charId===1?590:175) && decision<.32){
+      cpuInput.special=true;
+      const counter=[human.y<340,distance<145,distance>95,human.attackTime>=0];
+      if(counter[bot.charId] && decision<.18)cpuInput[back]=true;
+    }
     else if(distance>reach-14){
       cpuInput[forward]=true;
       if(distance>230 && decision<.25)cpuInput.dash=true;
@@ -310,6 +324,7 @@
   function withPresses(held,presses) {
     const result={...held};
     for(const a of impulseActions) if(presses[a]) result[a]=true;
+    if(presses.special)result.artDir=presses.artDir;
     return result;
   }
   function frame(now) {
@@ -353,7 +368,7 @@
   }
   function receive(msg) {
     if (!room || !msg || typeof msg!=='object') return;
-    if ((msg.type==='setup'||msg.type==='hello') && msg.version!==4) {
+    if ((msg.type==='setup'||msg.type==='hello') && msg.version!==5) {
       leaveRoom('双方游戏版本不同，请刷新页面后重新开房。');
       return;
     }
@@ -364,7 +379,7 @@
       if (msg.type==='input' && msg.roundId===roundId && msg.input && typeof msg.input==='object') {
         if(!Number.isSafeInteger(msg.id)||msg.id<=ack)return;
         ack=msg.id;
-        for(const a of impulseActions) if(!remote[a] && msg.input[a]===true)remoteImpulses[a]=true;
+        for(const a of impulseActions) if(!remote[a] && msg.input[a]===true)recordPress(remoteImpulses,a,msg.input);
         remote=Object.fromEntries(actions.map(a=>[a,msg.input[a]===true])); latestInputAt=performance.now();
       }
       if (msg.type==='weapon' && (!running || state.phase==='matchover') && Object.hasOwn(weapons,msg.id)) {
@@ -387,7 +402,7 @@
       if(touch) $('cabinet').scrollIntoView({block:'nearest'});
     } else if (running && msg.type==='frame' && msg.roundId===roundId && validState(msg.state)) {
       if(Array.isArray(msg.events))msg.events.slice(0,10).forEach(e=>{
-        if(e && ['hit','block','swing','dash','round','skill','parry','super'].includes(e.type))sound.play(e.type,e.player);
+        if(e && ['hit','block','swing','dash','round','flare','tide','bolt','bell','parry','super'].includes(e.type))sound.play(e.type,e.player);
       });
       if(!Number.isSafeInteger(msg.frameId) || msg.frameId<=lastReceived)return;
       lastReceived=msg.frameId;
@@ -435,7 +450,7 @@
       if(!room){earlyReady=true;return;}
       ready=true;setInfo(room.isHost?'好友已加入，可以开始对战。':'已加入房间，由房主开始对战。');
       syncControls();buildGuides();setStatus('好友已就位');sound.play('select');
-      if(room.isHost) pushSetup(); else send({type:'hello',version:4});
+      if(room.isHost) pushSetup(); else send({type:'hello',version:5});
       inbox.splice(0).forEach(receive);
     }
     const callbacks={
@@ -489,7 +504,14 @@
   $('host').onclick=()=>openRoom('');$('leave').onclick=()=>leaveRoom();$('copy').onclick=copyInvite;
   $('join-form').onsubmit=e=>{e.preventDefault();openRoom($('room-input').value.trim().toUpperCase());};
   $('sound').onclick=()=>{enabled=!enabled;sound.setEnabled(enabled);sound.unlock();sound.play('select');soundUI();try{localStorage.setItem('neon-clash-sfx',enabled?'on':'off');}catch{}};
-  $('help').onclick=()=>{clearInputs();if(running&&!paused&&!online&&state.phase!=='matchover')togglePause();$('guide').showModal();};
+  $('help').onclick=()=>{
+    clearInputs();
+    if(running && !paused && !online && state.phase!=='matchover'){
+      togglePause();
+      $('guide').addEventListener('close',()=>{if(paused)togglePause();},{once:true});
+    }
+    $('guide').showModal();
+  };
   $('close-guide').onclick=$('guide-ok').onclick=()=>$('guide').close();
   $('guide').onclick=e=>{if(e.target===$('guide')){const r=$('guide').getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)$('guide').close();}};
   document.addEventListener('pointerdown',()=>sound.unlock(),{passive:true});
@@ -502,7 +524,7 @@
     if(!running||paused||state.phase==='matchover'||$('ak-result')?.hidden===false)return;
     if(keysets[0][e.code]||(!online&&keysets[1][e.code])){
       e.preventDefault();keys.add(e.code);
-      if(!e.repeat){const seat=keysets[0][e.code]?0:1;const a=keysets[seat][e.code];if(impulseActions.includes(a))localImpulses[seat][a]=true;transmitInput(true);}
+      if(!e.repeat){const seat=keysets[0][e.code]?0:1;const a=keysets[seat][e.code];recordPress(localImpulses[seat],a,playerInputs(seat));transmitInput(true);}
     }
   });
   document.addEventListener('keyup',e=>{if(keys.delete(e.code))transmitInput(true);});
