@@ -90,3 +90,369 @@
   .arcade-on .tagline strong{font-size:9px}.arcade-on .fighter-hud .health{height:7px;padding:1px}.arcade-on .clock strong{font-size:23px}.arcade-on #cabinet .monitor-top,.arcade-on #cabinet .monitor-foot{height:25px}.ak-stage[data-page=fight]{height:auto}.ak-stage[data-page=fight] #ak-result-box{width:180px;padding:12px;gap:5px}.ak-stage[data-page=fight] #ak-result-box>strong{font-size:16px}.ak-stage[data-page=fight] #ak-result-box .ak-confirm{min-height:30px;font-size:12px}
 }
 @media(prefers-reduced-motion:reduce){.ak-mode{transition:none}}
+
+/* Touch cabinet. Only an actual touch match switches the document to this layout. */
+.tc-deck {
+  --tc-gap: 7px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--tc-gap);
+  background: #12141b;
+  color: #e8ebeb;
+  padding: 8px;
+  border-top: 1px solid #3d414a;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+}
+.tc-player {
+  --tc-color: #c5f966;
+  --tc-key-height: 44px;
+  --tc-small: 49px;
+  --tc-big: 64px;
+  min-width: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 12px;
+  border: 1px solid #42464d;
+  border-left: 3px solid var(--tc-color);
+  border-radius: 7px;
+  background: linear-gradient(115deg, color-mix(in srgb, var(--tc-color) 8%, #1b1f26), #181b25 43%, #1c1e29);
+}
+.tc-player[data-seat="2"] { --tc-color: #72e4f5; }
+.tc-move { flex: 0 1 146px; min-width: 70px; }
+.tc-caption { display: flex; align-items: center; gap: 7px; margin: 0 0 5px 2px; }
+.tc-seat {
+  color: #131c13;
+  background: var(--tc-color);
+  border-radius: 2px;
+  padding: 0 6px;
+  font: 900 italic 12px/16px var(--display);
+}
+.tc-stick-name { color: #c7cbd2; font: 650 11px/1 var(--ui); letter-spacing: .08em; }
+.tc-stick {
+  --tc-shift: 0px;
+  display: flex;
+  position: relative;
+  isolation: isolate;
+  height: 58px;
+  width: 100%;
+  border: 1px solid #5b626a;
+  border-radius: 30px;
+  overflow: hidden;
+  background: linear-gradient(175deg, #11151a, #242932);
+  box-shadow: inset 0 3px 7px #080a0e99, 0 1px #60636a55;
+  touch-action: none;
+}
+.tc-stick:before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 55% 16% auto;
+  height: 1px;
+  background: #4b515c;
+}
+.tc-direction { z-index: 1; flex: 1; padding: 0 10%; color: #b7bfc8; touch-action: none; display: grid; align-items: center; }
+.tc-direction:first-child { justify-items: start; }
+.tc-direction:nth-child(2) { justify-items: end; }
+.tc-direction-glyph { font: 800 clamp(13px, 2vw, 20px)/1 var(--display); }
+.tc-direction.is-held { color: var(--tc-color); background: color-mix(in srgb, var(--tc-color) 11%, transparent); }
+.tc-knob {
+  z-index: 2;
+  position: absolute;
+  pointer-events: none;
+  width: clamp(20px, 25%, 45px);
+  height: 61%;
+  top: 24%;
+  left: 50%;
+  transform: translateX(calc(-50% + var(--tc-shift)));
+  border: 1px solid #89928f;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #68716f, #373c43 75%);
+  box-shadow: 0 3px 5px #090b11aa, inset 0 1px 1px #e8eadb66;
+}
+.tc-stick.is-active { border-color: var(--tc-color); }
+.tc-stick.is-active .tc-knob { border-color: var(--tc-color); background: linear-gradient(140deg, color-mix(in srgb, var(--tc-color) 46%, #384138), #323b38); }
+.tc-up { position: absolute; top: 2px; left: 50%; transform: translateX(-50%); font: 800 12px/1 var(--display); color: #9daba7; pointer-events: none; }
+.tc-stick.is-jumping .tc-up { color: var(--tc-color); }
+.tc-actions {
+  display: grid;
+  grid-template-columns: var(--tc-small) var(--tc-small) var(--tc-big);
+  grid-template-rows: repeat(2, var(--tc-key-height));
+  grid-template-areas: "jump jump attack" "guard dash attack";
+  gap: 5px;
+  touch-action: none;
+}
+.tc-key {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 3px;
+  min-width: 0;
+  color: #e4e8e8;
+  background: linear-gradient(#303541, #242833);
+  border: 1px solid #5f6570;
+  border-bottom: 3px solid #414650;
+  border-radius: 7px;
+  font: 700 12px/1.1 var(--ui);
+  touch-action: none;
+}
+.tc-key svg { display: block; flex: none; width: 16px; height: 16px; }
+.tc-key-label { position: relative; white-space: nowrap; }
+.tc-jump { grid-area: jump; }
+.tc-guard { grid-area: guard; }
+.tc-dash { grid-area: dash; }
+.tc-guard, .tc-dash { flex-direction: column; gap: 2px; }
+.tc-key.tc-attack {
+  grid-area: attack;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 900;
+  border: 1px solid var(--tc-color);
+  border-bottom: 4px solid color-mix(in srgb, var(--tc-color) 52%, #152319);
+  border-radius: 42% 43% 39% 44% / 33% 39% 40% 34%;
+  background: linear-gradient(140deg, color-mix(in srgb, var(--tc-color) 92%, white), var(--tc-color) 60%, color-mix(in srgb, var(--tc-color) 84%, #2d4233));
+  color: #17201a;
+}
+.tc-attack svg { width: 25px; height: 25px; stroke-width: 2; }
+.tc-key.is-held, .tc-key:active {
+  border-color: var(--tc-color);
+  color: var(--tc-color);
+  background: color-mix(in srgb, var(--tc-color) 15%, #1c2026);
+  box-shadow: inset 0 2px 4px #090a0caa, 0 0 8px color-mix(in srgb, var(--tc-color) 15%, transparent);
+}
+.tc-attack.is-held, .tc-attack:active { color: #131a11; background: color-mix(in srgb, var(--tc-color) 70%, white); }
+.tc-dash:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  transform-origin: bottom;
+  transform: scaleY(var(--tc-cooldown, 0));
+  background: repeating-linear-gradient(135deg, #11141a9c 0 4px, #757f8944 4px 6px);
+  border-top: 1px solid var(--tc-color);
+  pointer-events: none;
+}
+.tc-dash.is-cooling { color: #ced0d6; }
+.tc-help { display: none; }
+
+body.touch-match {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100dvh;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #0c0f15;
+}
+.touch-match .topbar, .touch-match .ak-bottom { display: none; }
+.touch-match #ak-shell {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+.touch-match .ak-stage[data-page="fight"], .touch-match .ak-match, .touch-match #ak-match-mount { position: relative; width: 100%; height: 100%; min-height: 0; border: 0; box-shadow: none; }
+.touch-match #cabinet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  justify-content: stretch;
+  align-items: stretch;
+  align-content: stretch;
+  background: radial-gradient(ellipse at 50% 40%, #242132, #101219 75%);
+}
+.touch-match #cabinet .monitor-top, .touch-match #keyboard-tip { display: none !important; }
+.touch-match #cabinet .monitor-foot {
+  grid-row: 1;
+  grid-column: 1;
+  height: 42px;
+  min-width: 0;
+  padding: 0 5px 0 10px;
+  border-top: 0;
+  border-bottom: 1px solid #343842;
+  background: #14171f;
+  gap: 6px;
+}
+.touch-match .monitor-foot .status { overflow: hidden; min-width: 0; flex: 1; gap: 6px; }
+.touch-match .monitor-foot .live-dot { width: 5px; height: 5px; flex: none; }
+.touch-match #status { white-space: nowrap; font-size: 11px; flex: none; }
+.touch-match #ak-location { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-size: 10px; color: #929aaa; min-width: 0; }
+.touch-match .monitor-foot .monitor-actions { gap: 2px; justify-content: flex-end; }
+.touch-match .monitor-foot .monitor-actions button {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: #d7d9e0;
+}
+.touch-match .monitor-foot .monitor-actions button[hidden] { display: none !important; }
+.touch-match .monitor-actions .ico { width: 17px; height: 17px; }
+.touch-match .monitor-actions #ak-match-exit { width: 38px; margin: 0 0 0 2px; font-size: 0; }
+.touch-match .monitor-actions #help>span:last-child, .touch-match .monitor-actions #sound>span:last-child {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+}
+.touch-match #cabinet .screen, .touch-match #cabinet:fullscreen .screen, .touch-match #cabinet.full-view .screen {
+  grid-row: 2;
+  grid-column: 1;
+  align-self: stretch;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  aspect-ratio: auto;
+  border-block: 1px solid #36333e;
+}
+.touch-match #cabinet #touch-deck { grid-column: 1; grid-row: 3; margin: 0; }
+.touch-match #cabinet:fullscreen, .touch-match #cabinet.full-view { padding: env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px); }
+.touch-match #cabinet .hud { top: 4%; left: 3%; right: 3%; }
+.touch-match .fighter-hud .health { height: clamp(8px, 2.5dvh, 13px); }
+.touch-match .tagline strong { font-size: clamp(10px, 1.8vw, 16px); }
+.touch-match .clock strong { font-size: clamp(25px, 8dvh, 42px); }
+.touch-match .hud .clock span { font-size: 7px; }
+.touch-match .fighter-hud small { font-size: 8px; }
+
+@media (orientation: portrait) {
+  .touch-match #cabinet .screen, .touch-match #cabinet:fullscreen .screen, .touch-match #cabinet.full-view .screen {
+    height: 100%;
+    aspect-ratio: auto;
+    align-self: stretch;
+  }
+  .touch-match #cabinet { border-radius: 0; }
+  .touch-match .tc-deck { padding: 8px max(6px, 2.3vw) 9px; }
+  .touch-match .tc-player { padding: 8px 10px; }
+  .touch-match .tc-deck[data-players="1"] { padding-block: 11px 13px; }
+  .touch-match .tc-deck[data-players="1"] .tc-player { --tc-key-height: clamp(45px, 7.3dvh, 60px); padding-block: 13px; }
+  .touch-match .tc-deck[data-players="1"] .tc-stick { height: 68px; }
+  .touch-match .tc-deck[data-players="2"] .tc-player { --tc-key-height: 41px; padding: 6px 9px; }
+  .touch-match .tc-deck[data-players="2"] .tc-stick { height: 51px; }
+  .touch-match .tc-deck[data-players="2"] .tc-caption { margin-bottom: 3px; }
+  .touch-match .tc-actions { flex: none; }
+}
+@media (orientation: landscape) {
+  .tc-deck[data-players="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .touch-match #cabinet .monitor-foot { height: clamp(31px, 9.4dvh, 45px); }
+  .touch-match .monitor-foot .monitor-actions button { height: clamp(30px, 9dvh, 42px); width: 43px; }
+  .touch-match .tc-deck { --tc-gap: 7px; padding: 4px max(6px, 1.1vw) 5px; }
+  .touch-match .tc-player {
+    --tc-key-height: clamp(35px, 10.65dvh, 55px);
+    --tc-small: clamp(38px, 5.9vw, 57px);
+    --tc-big: clamp(48px, 7.3vw, 73px);
+    gap: 5px;
+    padding: 4px clamp(5px, 1.4vw, 15px);
+  }
+  .touch-match .tc-deck[data-players="1"] .tc-player { padding-inline: clamp(10px, 3.8vw, 48px); }
+  .touch-match .tc-deck[data-players="1"] .tc-move { flex-basis: clamp(124px, 20vw, 210px); }
+  .touch-match .tc-actions { gap: 4px; }
+  .touch-match .tc-caption { margin-bottom: 3px; }
+  .touch-match .tc-stick { height: clamp(40px, 13dvh, 62px); }
+  .touch-match .tc-deck[data-players="2"] .tc-move { flex-basis: clamp(76px, 13vw, 140px); }
+  .touch-match .tc-deck[data-players="2"] .tc-key-label { font-size: 11px; }
+  .touch-match .tc-deck[data-players="2"] .tc-attack .tc-key-label { font-size: 14px; }
+}
+@media (max-width: 350px) {
+  .tc-player { --tc-small: 41px; --tc-big: 53px; }
+  .touch-match .tc-player { gap: 6px; padding-inline: 6px; }
+  .touch-match .monitor-foot .monitor-actions button { width: 34px; }
+}
+
+/* Menus can grow and scroll on narrow phones. The active fight is fixed above. */
+@media (any-pointer: coarse) and (max-width: 1100px) {
+  body.arcade-on:not(.touch-match) {
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  }
+  .arcade-on #guide { max-height: calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 16px); overflow-y: auto; overscroll-behavior: contain; }
+  .tc-help { display: block; }
+  .ak-keytips { display: none; }
+  .arcade-on:not(.touch-match) .top-button, .arcade-on .ak-text-btn, .ak-seats button { min-height: 40px; }
+  .ak-stage:is([data-page="roster"],[data-page="loadout"],[data-page="lobby"]) { height: auto; min-height: max(360px, calc(100svh - 102px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))); }
+  .ak-stage :is(.ak-pick,.ak-load,.ak-lobby) { position: relative; min-height: inherit; height: auto; }
+  .ak-lobby { padding-block: 13px; }
+  .ak-stage[data-page="lobby"] { overflow: visible; }
+  .ak-lobby-card #join-form input { font-size: 16px; }
+  .ak-lobby-card #join-form button, .ak-lobby-card .room-line button { min-width: 41px; min-height: 41px; }
+  .ak-confirm { min-height: 46px; }
+  .ak-cast-btn { min-height: 65px; }
+  .ak-choices button { min-height: 40px; }
+  .ak-go { margin-block: 13px 3px; }
+}
+@media (any-pointer: coarse) and (orientation: portrait) and (max-width: 580px) {
+  .ak-stage[data-page="menu"] { height: max(505px, calc(100svh - 90px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))); }
+  .ak-modes { width: clamp(200px, 57%, 265px); gap: 9px; }
+  .ak-mode { min-height: 54px; }
+  .ak-mode-text b { font-size: 18px; }
+  .ak-mode-text small { font-size: 8px; }
+  .ak-pick, .ak-load { padding: 21px 10px; gap: 17px; }
+  .ak-kits { grid-template-columns: 1fr; gap: 9px; }
+  .ak-kit-title { padding-inline: 4px 8px; }
+  .ak-kit-title canvas { width: 47px; height: 34px; }
+  .ak-kit-title>div { display: flex; align-items: center; gap: 8px; }
+  .ak-kit-title>strong { display: block; }
+  .ak-kit-title b { font-size: 16px; }
+  .ak-equip { padding: 7px; display: grid; grid-template-columns: max-content 1fr; gap: 6px 9px; }
+  .ak-equip h3 { font-size: 12px; }
+  .ak-choices { gap: 4px; }
+  .ak-choices button { font-size: 12px; min-height: 41px; }
+  .ak-choices button .ico { display: block; width: 13px; height: 13px; }
+  .ak-kit-title small, .ak-kicker { font-size: 10px; }
+  .ak-go .ak-confirm { flex: 1; max-width: 220px; }
+  .ak-cast-btn strong, #ak-stage-tiles .arena-btn strong { font-size: 12px; }
+  .ak-fighter-caption { padding-bottom: 6px; }
+  .ak-seats button { min-height: 42px; }
+  .ak-stage[data-page="roster"] .ak-fighter-slab { height: clamp(110px, 20svh, 170px); }
+}
+@media (any-pointer: coarse) and (orientation: landscape) and (max-height: 550px) {
+  .arcade-on:not(.touch-match) .topbar { height: 38px; }
+  .arcade-on:not(.touch-match) .top-button { min-height: 35px; }
+  .arcade-on:not(.touch-match) #ak-shell { padding-top: 3px; }
+  .arcade-on:not(.touch-match) .ak-bottom { min-height: 24px; }
+  .arcade-on:not(.touch-match) .ak-bottom .ak-text-btn { min-height: 26px; padding-block: 3px; }
+  .ak-stage[data-page="menu"] { height: max(236px, calc(100svh - 72px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))); }
+  .ak-menu-logo { top: 7%; }
+  .ak-menu-logo h1 { margin-top: 4px; }
+  .arcade-on .ak-menu-logo #wordmark { width: min(43vw, 425px); }
+  .ak-menu-logo p { font-size: 13px; margin-top: 3px; }
+  .ak-mode-tag { font-size: 7px; }
+  .ak-modes { top: 46%; width: clamp(154px, 26vw, 242px); gap: 5px; }
+  .ak-mode { min-height: 38px; }
+  .ak-mode-text b { font-size: 15px; }
+  .ak-mode-text small { font-size: 7px; }
+  .ak-menu-rules { bottom: 2%; font-size: 9px; }
+  .ak-pick, .ak-load { gap: 7px; padding: 9px 13px; }
+  .ak-scene-title h2 { font-size: 23px; }
+  .ak-scene-title:after { margin-top: 3px; }
+  .ak-fighter-slab { height: clamp(151px, 49svh, 245px); }
+  .ak-roster-body { grid-template-columns: minmax(0,.88fr) minmax(185px,1.2fr) minmax(0,.88fr); gap: 8px; }
+  .ak-draft { gap: 5px; }
+  .ak-cast { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  .ak-cast-btn canvas { height: 39px; }
+  .ak-cast-btn strong { font-size: 10px; }
+  .ak-stage:is([data-page="roster"],[data-page="loadout"],[data-page="lobby"]) { min-height: max(235px, calc(100svh - 70px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))); }
+  .ak-kits { gap: 7px; }
+  .ak-kit-title canvas { height: 32px; }
+  .ak-equip { grid-template-columns: max-content 1fr; gap: 4px; padding: 5px; }
+  .ak-arena-pick { margin-top: 6px; }
+  #ak-stage-tiles .arena-btn canvas { aspect-ratio: 5; }
+  .ak-go { margin-block: 5px 0; }
+}

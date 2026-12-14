@@ -107,6 +107,19 @@
       case 'swing':
         voice('noise', 1050, 6000, .105, .34, 0, side);
         break;
+      case 'super':
+        voice('sawtooth',110,550,.26,.17,0,side);
+        voice('triangle',230,45,.51,.42,.16,side);
+        voice('noise',490,6500,.26,.23,0,side);
+        break;
+      case 'skill':
+        voice('sine',120,620,.14,.28,0,side);
+        voice('noise',4900,370,.22,.33,.10,side);
+        break;
+      case 'parry':
+        voice('triangle',1530,2150,.18,.26,0,side);
+        voice('sine',2600,1800,.29,.13,.04,side);
+        break;
       case 'hit':
         voice('triangle', 145, 44, .18, .55, 0, -side);
         voice('noise', 3800, 780, .105, .47, 0, -side);

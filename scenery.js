@@ -400,9 +400,29 @@
     }
   }
 
+  const sunsetArt = new Image();
+  sunsetArt.onload = () => {
+    const preview=document.querySelector('#arenas canvas');
+    if(preview)window.ArenaScenery.draw(preview.getContext('2d'),0,1);
+  };
+  sunsetArt.src='./sunset.jpg';
   window.ArenaScenery={
     draw(ctx,arenaIndex,tSeconds=0) {
       const index=arenaIndex===1||arenaIndex===2?arenaIndex:0;
+      if(!index && sunsetArt.naturalWidth) {
+        ctx.save();
+        ctx.imageSmoothingEnabled=true;
+        ctx.drawImage(sunsetArt,0,-16,1000,450);
+        ctx.drawImage(sunsetArt,0,sunsetArt.naturalHeight-4,sunsetArt.naturalWidth,4,0,434,1000,16);
+        for(let j=1;j<53;j++) {
+          const x=(j*127+Math.sin(j+tSeconds)*11+tSeconds*14)%1020;
+          const y=395-(j*83+tSeconds*(12+j%13))%385;
+          ctx.fillStyle=j%3?'#ffda79bb':'#ff7135';
+          ctx.fillRect(x,y,j%4+1,1.5);
+        }
+        ctx.restore();
+        return;
+      }
       if(!cache[index]) {
         const canvas=makeCanvas();
         const g=canvas.getContext('2d');

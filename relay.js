@@ -34,6 +34,8 @@
     const unsent = [], httpQueue = [], directUnacked = new Map(), reorder = new Map();
     let httpBatch = [], outgoingHttp = 0, receivedHttp = 0, outgoingGame = 0, receivedGame = 0;
     let peer = null, channel = null, direct = false, triedDirect = false, setupTimer = 0;
+    let frames=null, lastReliable=0;
+    session.handle.transport='中继';
     let pendingIce = [], signalWork = Promise.resolve();
     let timer = 0, inFlight = false, immediate = false, lastContact = performance.now(), failures = 0;
 
@@ -61,6 +63,8 @@
       clearTimeout(setupTimer);
       const oldChannel = channel, oldPeer = peer, wasDirect = direct;
       channel = null; peer = null; direct = false;
+      frames=null;
+      session.handle.transport='中继';
       if (oldChannel) {
         oldChannel.onclose = oldChannel.onerror = oldChannel.onmessage = oldChannel.onopen = null;
         try { oldChannel.close(); } catch {}
@@ -96,12 +100,24 @@
     }
 
     function bindChannel(ch) {
+      if(ch.label==='arena-frames' && !frames) {
+        frames=ch;
+        ch.onmessage=event=>{
+          if(ch!==frames || !direct || typeof event.data!=='string' || event.data.length>24576)return;
+          try {
+            const msg=JSON.parse(event.data);
+            if(msg?.type==='frame')session.receive(msg);
+          } catch { /* A newer snapshot supersedes a malformed frame. */ }
+        };
+        return;
+      }
       if (channel || ch.label !== 'neon-duel') { ch.close(); return; }
       channel = ch;
       ch.onopen = () => {
         if (session.closed || channel !== ch) return;
         clearTimeout(setupTimer);
         direct = true;
+        session.handle.transport='直连';
         pump();
       };
       ch.onmessage = event => {
@@ -121,7 +137,7 @@
       triedDirect = true;
       if (typeof window.RTCPeerConnection !== 'function') return;
       try {
-        const pc = new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
+        const pc = new RTCPeerConnection({iceServers:[{urls:['stun:stun.cloudflare.com:3478','stun:stun.l.google.com:19302']}]});
         peer = pc;
         pc.onicecandidate = event => {
           if (pc === peer && event.candidate) sendSignal('ice',event.candidate.toJSON());
@@ -133,6 +149,7 @@
         setupTimer = setTimeout(() => { if (!direct && peer===pc) stopDirect(); },15000);
         if (isHost) {
           bindChannel(pc.createDataChannel('neon-duel',{ordered:true}));
+          bindChannel(pc.createDataChannel('arena-frames',{ordered:false,maxRetransmits:0}));
           signalWork = signalWork.then(async () => {
             const offer = await pc.createOffer();
             await pc.setLocalDescription(offer);
@@ -178,6 +195,16 @@
     }
 
     function send(message) {
+      // Only replaceable snapshots may bypass the reliable sequence.
+      if(message.type==='frame' && direct && frames?.readyState==='open') {
+        const now=performance.now();
+        const important=message.state.phase!=='fight' || message.events.length || now-lastReliable>=300;
+        if (!important) {
+          if(frames.bufferedAmount>16000)return true;
+          try {frames.send(JSON.stringify(message));return true;} catch {frames=null;}
+        }
+        lastReliable=now;
+      }
       if (unsent.length >= 192) { session.finish('网络拥堵，请重新进入房间。'); return false; }
       // Game snapshots are mutable on the host. Freeze each one before asynchronous delivery.
       const copy = JSON.parse(JSON.stringify(message));
@@ -188,7 +215,7 @@
         unsent[unsent.length-1] = copy;
       } else unsent.push(copy);
       if (direct) pump();
-      else if (copy.type!=='frame') schedule(0);
+      else if (copy.type!=='frame' || copy.events?.length || copy.state?.phase==='matchover') schedule(0);
       return true;
     }
 
@@ -239,7 +266,7 @@
         retry = Math.min(1600,150 * (2**Math.min(4,failures++)));
       } finally {
         inFlight=false;
-        const cadence = !session.connected ? 340 : direct ? 1100 : 60;
+        const cadence = !session.connected ? 340 : direct ? 950 : 42;
         const wait = Math.max(0,cadence-(performance.now()-start));
         schedule(retry || (immediate || httpQueue.length ? 0 : wait));
       }

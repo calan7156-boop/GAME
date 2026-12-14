@@ -55,31 +55,30 @@
     if(!canvas) return;
     const ctx = canvas.getContext('2d');
     if(!ctx) return;
-    const word = 'NEON CLASH', gap=7, space=24, skew=.195, cap=84;
-    let width = 0;
-    for(const c of word) width += c === ' ' ? space : glyphs[c][0] + gap;
-    width += skew*cap-gap;
-    const sx=(canvas.width-3)/width, sy=(canvas.height-6)/cap;
-    ctx.save();
-    ctx.clearRect(0,0,canvas.width,canvas.height);
-    ctx.translate(1.5,3);
-    ctx.scale(sx,sy);
-    ctx.transform(1,0,-skew,1,skew*cap,0);
-    for(let i=0;i<word.length;i++) {
-      const c=word[i];
-      if(c===' ') { ctx.translate(space,0); continue; }
-      ctx.fillStyle=i<4?'#f0f0ef':'#bcfa57';
-      ctx.fill(new Path2D(glyphs[c][1]),'evenodd');
-      // Three engraved speed cuts accent the word without disrupting counters.
-      if(i===0||i===5||i===8) {
-        ctx.save();ctx.globalCompositeOperation='destination-out';
-        const h=i===0?57:i===5?48:22;
-        ctx.fill(new Path2D('M-1 '+h+'h12l-12 3z'));
-        ctx.restore();
+    canvas.width=1180;canvas.height=580;
+    ctx.scale(3,3);
+    ctx.transform(1,-.035,-.205,1,40,14);
+    function line(word,offset,y,paint){
+      ctx.save();ctx.translate(offset,y);
+      for(const c of word) {
+        const glyph=new Path2D(glyphs[c][1]);
+        ctx.save();ctx.translate(-2,4);ctx.fillStyle='#b62d10';ctx.fill(glyph,'evenodd');ctx.restore();
+        ctx.fillStyle=paint;ctx.fill(glyph,'evenodd');
+        ctx.translate(glyphs[c][0]+4,0);
       }
-      ctx.translate(glyphs[c][0]+gap,0);
+      ctx.restore();
     }
-    ctx.restore();
+    line('NEON',1,0,'#fff6de');
+    const paint=ctx.createLinearGradient(0,90,0,174);
+    paint.addColorStop(0,'#ffe753'); paint.addColorStop(1,'#ff9d0b');
+    line('CLASH',0,89,paint);
+    let seed=129;
+    const random=()=> (seed=seed*16807%2147483647)/2147483647;
+    ctx.globalCompositeOperation='destination-out';
+    for(let i=0;i<1500;i++){
+      ctx.save();ctx.translate(random()*354,random()*180);ctx.rotate(-.44);
+      ctx.fillRect(0,0,.3+Math.pow(random(),8)*6,.14+random()*.82);ctx.restore();
+    }
   }
 
   window.ArenaIcons = { icon, refresh };

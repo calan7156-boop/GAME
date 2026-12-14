@@ -5,17 +5,17 @@
   const ui = window.ArenaIcons;
   const icon = name => ui.icon(name);
   const fighters = [
-    {name:'烬刃', call:'EMBER', color:'#c7ff61'},
+    {name:'烬刃', call:'EMBER', color:'#ff6334'},
     {name:'青岚', call:'GALE', color:'#66edf4'},
     {name:'紫电', call:'VOLT', color:'#be8cff'},
-    {name:'赤影', call:'SHADE', color:'#ff766b'}
+    {name:'曜影', call:'ECLIPSE', color:'#ffce46'}
   ];
-  const stages = ['日落天台','雨夜街区','深空轨道'];
+  const stages = ['落日云城','雨夜街区','深空轨道'];
   const weaponList = [['katana','光刃'],['staff','脉冲棍'],['twin','双刃']];
   const skillList = [['dash','冲刺'],['step','疾步']];
   const panes = ['menu','lobby','roster','loadout','fight'];
   const pageNames = {menu:'主菜单',lobby:'联机大厅',roster:'角色选择',loadout:'备战',fight:'对战中'};
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
   let page = 'menu', seat = 0, state = {
     online:false,running:false,paused:false,role:'local',ready:false,inRoom:false,
     chars:[0,1],skills:['dash','step'],gear:['katana','katana'],arena:0,phase:'countdown'
@@ -29,21 +29,24 @@
   shell.id='ak-shell';
   shell.innerHTML = `
     <div class="ak-stage" id="ak-stage" data-page="menu">
-      <canvas class="ak-backdrop" id="ak-art" aria-hidden="true"></canvas><div class="ak-vignette" aria-hidden="true"></div>
+      <div class="ak-vignette" aria-hidden="true"></div>
       <section class="ak-page ak-menu" data-pane="menu" aria-label="主菜单">
-        <div class="ak-menu-logo"><div class="ak-mode-tag"><i></i>STICKMAN FIGHTING<i></i></div><h1 id="ak-title"><span class="sr-only">NEON CLASH 霓虹对决</span></h1><p><i></i>霓虹对决<i></i></p></div>
-        <div class="ak-modes"><button class="ak-mode featured" id="ak-online"><span class="ak-spear">▶</span><span class="ak-mode-icon">${icon('wireless')}</span><span class="ak-mode-text"><b>好友联机</b><small>ONLINE VERSUS</small></span><span class="ak-ek">${icon('arrow')}</span></button><button class="ak-mode" id="ak-local"><span class="ak-spear">▶</span><span class="ak-mode-icon">${icon('pad')}</span><span class="ak-mode-text"><b>同屏对战</b><small>LOCAL VERSUS</small></span><span class="ak-ek">${icon('arrow')}</span></button></div>
-        <div class="ak-menu-rules"><span>${icon('trophy')} 三局两胜</span><b>/</b>每局 60 秒</div>
+        <div class="ak-menu-logo"><h1 id="ak-title"><span class="sr-only">NEON CLASH 霓虹对决</span></h1><p>霓虹对决</p></div>
+        <div class="ak-modes">
+          <button class="ak-mode featured" id="ak-online"><span class="ak-mode-icon">${icon('wireless')}</span><b>好友联机</b><small>ONLINE VS</small></button>
+          <button class="ak-mode" id="ak-local"><span class="ak-mode-icon">${icon('pad')}</span><b>同屏对战</b><small>LOCAL VS</small></button>
+          <button class="ak-mode" id="ak-cpu"><span class="ak-mode-icon">${icon('trophy')}</span><b>人机对战</b><small>VS CPU</small></button>
+        </div>
       </section>
       <section class="ak-page ak-lobby" data-pane="lobby" aria-label="联机大厅" hidden>
         <div class="ak-lobby-card"><span class="ak-kicker">ONLINE VERSUS</span><h2>联机大厅</h2><div id="ak-lobby-controls"></div><button class="ak-text-btn" data-back>‹ 返回主菜单</button></div>
       </section>
       <section class="ak-page ak-pick" data-pane="roster" aria-label="角色选择" hidden>
         <header class="ak-scene-title"><span class="ak-kicker">FIGHTER SELECT</span><h2>选择斗士</h2></header>
-        <div class="ak-roster-body"><div class="ak-portrait-slot" id="ak-fighter-0"></div><div class="ak-draft"><div id="ak-seats" class="ak-seats"></div><div id="ak-cast" class="ak-cast"></div><button class="ak-confirm" id="ak-roster-next"></button><button class="ak-text-btn" data-back>‹ 返回</button></div><div class="ak-portrait-slot right" id="ak-fighter-1"></div></div>
+        <div class="ak-roster-body"><div class="ak-portrait-slot" id="ak-fighter-0"></div><div class="ak-draft"><div id="ak-seats" class="ak-seats"></div><div id="ak-cast" class="ak-cast"></div><div id="art-note"></div><button class="ak-confirm" id="ak-roster-next"></button><button class="ak-text-btn" data-back>‹ 返回</button></div><div class="ak-portrait-slot right" id="ak-fighter-1"></div></div>
       </section>
-      <section class="ak-page ak-load" data-pane="loadout" aria-label="对战备战" hidden>
-        <header class="ak-scene-title"><span class="ak-kicker">BATTLE SETUP</span><h2>对战备战</h2></header>
+      <section class="ak-page ak-load" data-pane="loadout" aria-label="对战配置" hidden>
+        <header class="ak-scene-title"><span class="ak-kicker">BATTLE SETUP</span><h2>对战配置</h2></header>
         <div class="ak-kit-layout"><div id="ak-kits" class="ak-kits"></div><div class="ak-arena-pick"><div class="ak-field-head"><h3>选择竞技场</h3><small id="ak-stage-ownership"></small></div><div id="ak-stage-tiles"></div></div>
           <div class="ak-go"><button class="ak-text-btn" data-back>‹ 重选斗士</button><button class="ak-confirm" id="ak-ready"></button></div>
         </div>
@@ -78,23 +81,27 @@
   const canPick = i => !isOnline() || i===ownSeat();
   const selectedChar = i => fighters[state.chars?.[i]]?state.chars[i]:i;
   const primary = (button,label,enabled=true) => {
-    button.innerHTML='<strong>'+label+'</strong>'+icon('arrow');
+    button.innerHTML='<strong>'+label+'</strong>';
     button.disabled=!enabled;
   };
+  const sheet=new Image();
+  sheet.onload=()=>drawPortraits(shell);
+  sheet.src='./cast.jpg';
   function paintPortrait(canvas,id,flip=false) {
     const ctx=canvas.getContext('2d');
-    ctx.clearRect(0,0,canvas.width,canvas.height);
-    if(window.ArenaCombat.drawPortrait) {
-      window.ArenaCombat.drawPortrait(ctx,id,canvas.width,canvas.height,flip);
-    } else {
-      const color=fighters[id].color,w=canvas.width,h=canvas.height;
-      ctx.save();ctx.scale(w/100,h/100);
-      if(flip){ctx.translate(100,0);ctx.scale(-1,1);}
-      ctx.fillStyle='#171825';ctx.strokeStyle=color;ctx.lineWidth=1.5;
-      ctx.beginPath();ctx.moveTo(0,100);ctx.lineTo(26,71);ctx.lineTo(42,65);ctx.lineTo(75,75);ctx.lineTo(95,100);ctx.fill();ctx.stroke();
-      ctx.beginPath();ctx.ellipse(51,46,25,30,-.22,0,Math.PI*2);ctx.fill();ctx.stroke();
-      ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(30,40);ctx.lineTo(75,45);ctx.lineTo(70,50);ctx.lineTo(28,44);ctx.fill();ctx.restore();
+    const {width:w,height:h}=canvas;
+    ctx.clearRect(0,0,w,h);
+    if(!sheet.naturalWidth) {
+      window.ArenaCombat.drawPortrait(ctx,id,w,h,flip);
+      return;
     }
+    const sw=sheet.naturalWidth/2, sh=sheet.naturalHeight/2;
+    const scale=Math.max(w/sw,h/sh);
+    const cw=w/scale,ch=h/scale;
+    ctx.save();
+    if(flip){ctx.translate(w,0);ctx.scale(-1,1);}
+    ctx.drawImage(sheet,(id%2)*sw+(sw-cw)*.5,Math.floor(id/2)*sh+(sh-ch)*.46,cw,ch,0,0,w,h);
+    ctx.restore();
   }
 
   function drawPortraits(element) {
@@ -105,6 +112,7 @@
     return '<div class="ak-fighter-slab" style="--char:'+f.color+'"><div class="ak-portrait-graphic"><i></i><canvas data-char="'+id+'" data-flip="'+Boolean(i)+'" width="420" height="385"></canvas></div><div class="ak-fighter-caption"><span>P'+(i+1)+'</span><div><small>'+f.call+'</small><strong>'+f.name+'</strong></div></div></div>';
   }
   function roleLabel(i) {
+    if(state.cpu && i===1)return '电脑';
     if(!isOnline()) return '玩家 '+(i+1);
     return i===ownSeat()?'你':'好友';
   }
@@ -116,7 +124,7 @@
       const id=selectedChar(i),slot=$('ak-fighter-'+i);
       if(portraitKeys[i]!==id){slot.innerHTML=portraitMarkup(id,i);drawPortraits(slot);portraitKeys[i]=id;}
     }
-    const seatsStamp=[seat,state.role,isOnline()].join();
+    const seatsStamp=[seat,state.role,isOnline(),state.cpu].join();
     if(seatKey!==seatsStamp) {
       const el=$('ak-seats');
       el.innerHTML=[0,1].map(i=>'<button data-seat="'+i+'" aria-pressed="'+(seat===i)+'" '+(!canPick(i)?'disabled':'')+'>P'+(i+1)+' <b>'+roleLabel(i)+'</b></button>').join('');
@@ -133,18 +141,20 @@
       el.querySelectorAll('button').forEach(b=>b.onclick=()=>{fx();apply('character',seat,+b.dataset.char);});
       drawPortraits(el);castKey=stamp;
     }
-    primary($('ak-roster-next'),!isOnline()&&seat===0?'确认 P1 · 选择 P2':'确认斗士');
+    const art=window.ArenaCombat.arts[selectedChar(seat)];
+    $('art-note').textContent=art.name+'  /  '+art.description;
+    primary($('ak-roster-next'),!isOnline()&&seat===0?(state.cpu?'选择电脑对手':'确认 P1 · 选择 P2'):'确认斗士');
   }
   function kitColumn(i) {
     const id=selectedChar(i), f=fighters[id];
     const gear=state.gear?.[i]||'katana',skill=state.skills?.[i]||'dash';
     const locked=!canPick(i)||(isOnline()&&(i===0?state.hostArmed:state.guestReady));
-    const opponent=!canPick(i)?' · 好友':'';
+    const opponent=state.cpu&&i===1?' · 电脑':!canPick(i)?' · 好友':'';
     const choices=(items,selected,kind)=>items.map(([k,label])=>'<button data-slot="'+i+'" data-'+kind+'="'+k+'" aria-pressed="'+(selected===k)+'" '+(locked?'disabled':'')+'>'+ (kind==='weapon'?icon(k):'')+label+'</button>').join('');
     return '<div class="ak-kit" style="--char:'+f.color+'"><div class="ak-kit-title"><canvas data-char="'+id+'" data-flip="'+Boolean(i)+'" width="93" height="76"></canvas><div><small>P'+(i+1)+opponent+'</small><b>'+f.name+'</b></div><strong>'+f.call+'</strong></div><div class="ak-equip"><h3>武器</h3><div class="ak-choices">'+choices(weaponList,gear,'weapon')+'</div><h3>身法</h3><div class="ak-choices ak-skills">'+choices(skillList,skill,'skill')+'</div></div></div>';
   }
   function loadout() {
-    let stamps=[0,1].map(i=>[selectedChar(i),state.gear?.[i],state.skills?.[i],state.role,state.guestReady,state.hostArmed].join()).join('|');
+    let stamps=[0,1].map(i=>[selectedChar(i),state.gear?.[i],state.skills?.[i],state.role,state.cpu,state.guestReady,state.hostArmed].join()).join('|');
     if(kitKeys[0]!==stamps){
       const el=$('ak-kits');el.innerHTML=kitColumn(0)+kitColumn(1);drawPortraits(el);
       el.querySelectorAll('[data-weapon]').forEach(b=>b.onclick=()=>{
@@ -172,13 +182,21 @@
     const stamp=mode+headline;
     if(resultMode===stamp)return;
     resultMode=stamp;
+    apply('releaseInputs');
     el.innerHTML='<strong></strong><button class="ak-confirm" id="ak-result-main"></button><button class="ak-text-btn" id="ak-result-alt"></button>';
     el.firstElementChild.textContent=headline;
-    primary($('ak-result-main'),mode==='exit'?'继续对战':mode==='over'?'再来一场':'继续对战');
+    primary($('ak-result-main'),mode==='over'?(isOnline()?'返回备战':'再来一场'):'继续对战');
     $('ak-result-alt').textContent=mode==='exit'?'离开并返回主菜单':mode==='over'?'返回主菜单':'返回备战';
+    if(mode==='over' && !isOnline()){
+      const kit=document.createElement('button');
+      kit.className='ak-text-btn';kit.textContent='调整装备';
+      kit.onclick=()=>{apply('reset');setPage('loadout');};
+      $('ak-result-main').after(kit);
+    }
     $('ak-result-main').onclick=()=>{
       fx();
       if(mode==='exit'){confirmExit=false;result();}
+      else if(mode==='over' && !isOnline()) apply('start');
       else if(mode==='over'){apply('reset');setPage('loadout');}
       else $('pause').click();
     };
@@ -211,11 +229,12 @@
     $('ak-stage').dataset.page=which;body.dataset.arcadePage=which;
     for(const pane of shell.querySelectorAll('[data-pane]'))pane.hidden=pane.dataset.pane!==which;
     document.querySelector('.nav-current').innerHTML='<i></i>'+pageNames[which];
-    const modeStatus = isOnline() && state.ready?'好友联机 · P'+(ownSeat()+1)+(Number.isFinite(state.latency)?' · '+state.latency+' ms':''):'同屏对战';
+    const modeStatus = state.cpu?'人机对战':isOnline() && state.ready?state.transport+' · P'+(ownSeat()+1)+(Number.isFinite(state.latency)?' · '+state.latency+' ms':''):'同屏对战';
     $('ak-location').textContent=which==='fight'?stages[state.arena]+' · '+modeStatus:(which==='loadout'||which==='roster')?modeStatus:'';
-    $('ak-back').hidden=which==='menu'||which==='fight';
+    $('ak-back').hidden=true;
     $('ak-match-exit').hidden=which!=='fight';
     $('ak-navkeys').hidden=which==='fight';
+    if(changed) $('ak-navkeys').firstElementChild.innerHTML=which==='roster'?'<kbd>←</kbd><kbd>→</kbd> 选人':'<kbd>↑</kbd><kbd>↓</kbd> 选择';
     if(which==='lobby')$('network-actions').hidden=false;
     if(which==='roster')roster();
     if(which==='loadout')loadout();
@@ -237,11 +256,12 @@
     else setPage(page);
   }
   window.ArcadeUI={sync,screen:()=>page};
-  function mode(online) {
-    fx();seat=0;apply('mode',online);
+  function mode(online,cpu=false) {
+    fx();seat=0;apply('mode',online,cpu);
     if(!game())$(online?'online':'local').click();
     setPage(online?(state.ready?'roster':'lobby'):'roster');
   }
+  $('ak-cpu').onclick=()=>mode(false,true);
   $('ak-online').onclick=()=>mode(true);$('ak-local').onclick=()=>mode(false);
   $('ak-roster-next').onclick=()=>{fx();if(!isOnline()&&seat===0){seat=1;roster();}else setPage('loadout');};
   $('ak-ready').onclick=()=>{
@@ -256,11 +276,25 @@
   document.addEventListener('keydown',e=>{
     if($('guide').open || e.altKey||e.ctrlKey||e.metaKey||e.repeat)return;
     if(page==='fight') {
+      if(!$('ak-result').hidden && e.key==='Enter' && !e.target.matches('button')) {
+        e.preventDefault();e.stopImmediatePropagation();$('ak-result-main').click();return;
+      }
+      if(state.online && !confirmExit && e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();back();return;}
       if(confirmExit&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();back();}
       return;
     }
     if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();back();return;}
     if(e.target.matches?.('input,select,textarea'))return;
+    if(page==='roster' && e.key.startsWith('Arrow')){
+      e.preventDefault();e.stopImmediatePropagation();
+      const offset={ArrowLeft:3,ArrowRight:1,ArrowUp:2,ArrowDown:2}[e.key];
+      apply('character',seat,(selectedChar(seat)+offset)%4);
+      $('ak-roster-next').focus({preventScroll:true});return;
+    }
+    if(e.key==='Enter' && !e.target.matches('button,a') && (page==='roster'||page==='loadout')){
+      e.preventDefault();e.stopImmediatePropagation();
+      $(page==='roster'?'ak-roster-next':'ak-ready').click();return;
+    }
     if(!['ArrowRight','ArrowLeft','ArrowDown','ArrowUp','Enter'].includes(e.key))return;
     const pane=shell.querySelector('[data-pane="'+page+'"]');
     const buttons=[...pane.querySelectorAll('button:not([disabled])')].filter(b=>b.offsetWidth&&b.offsetHeight);
@@ -275,44 +309,6 @@
     }
   },true);
 
-  // Artwork is built from the same environment and playable fighters as the match.
-  const art=$('ak-art'),g=art.getContext('2d');
-  const sprite=document.createElement('canvas'),sp=2;sprite.width=1000*sp;sprite.height=450*sp;
-  const sg=sprite.getContext('2d');
-  sg.scale(sp,sp);
-  let demo=window.ArenaCombat.create(['katana','katana'],0,[0,1]);
-  let last=-100,artPage='',artStage=-1;
-  function renderArt(time) {
-    const t=time/1000;
-    if(page!=='fight' && (time-last>(reduced?1500:66)||artPage!==page||artStage!==state.arena)){
-      last=time;artPage=page;artStage=state.arena;
-      const bounds=art.getBoundingClientRect();
-      if(bounds.width && bounds.height){
-        const pixelScale=Math.min(1.3,devicePixelRatio||1);
-        const w=Math.round(bounds.width*pixelScale),h=Math.round(bounds.height*pixelScale);
-        if(art.width!==w||art.height!==h){art.width=w;art.height=h;}
-        const narrow=w/h<1.05,bgIndex=page==='loadout'?state.arena:page==='roster'?2:page==='lobby'?1:0;
-        const k=Math.max(w/1000,h/450);
-        g.clearRect(0,0,w,h);g.save();g.imageSmoothingEnabled=false;g.translate((w-k*1000)/2,(h-k*450)/2);g.scale(k,k);
-        window.ArenaScenery.draw(g,bgIndex,reduced?3:t);g.restore();
-        if(page==='menu'||page==='lobby'){
-          sg.clearRect(0,0,1000,450);window.ArenaCombat.draw(sg,demo,reduced?1:t,true);
-          for(const fighter of demo.players) sg.clearRect(fighter.x+fighter.facing*7-17,fighter.y-180,34,24);
-          const floor=(h+k*(374-225)*2)/2;
-          const scale=Math.min(h*(narrow?.00205:.0028),w*(narrow?.00212:.00150));
-          for(let i=0;i<2;i++) {
-            const anchor=narrow?(i?.85:.15):(i?.81:.19);
-            const x=demo.players[i].x;
-            const cropW=300, cropTop=146, cropH=235;
-            g.imageSmoothingEnabled=true;
-            g.drawImage(sprite,(x-150)*sp,cropTop*sp,cropW*sp,cropH*sp,w*anchor-150*scale,floor-(374-cropTop)*scale,cropW*scale,cropH*scale);
-          }
-        }
-      }
-    }
-    requestAnimationFrame(renderArt);
-  }
   setPage('menu');
   sync(game()?.view?.());
-  requestAnimationFrame(renderArt);
 })();

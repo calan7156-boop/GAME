@@ -3,16 +3,23 @@
   'use strict';
 
   const GROUND = 374;
-  const SPEED = 235;
+  const SPEED = 262;
+  const FIGHTER_SCALE = 1.14;
   const colors = [
-    { light: '#c9ff5a', bright: '#f0ffbd', dark: '#637b32', tint: '187,252,72' },
+    { light: '#ff572c', bright: '#ffe6ae', dark: '#ac301b', tint: '255,83,30' },
     { light: '#5be9fc', bright: '#cefcff', dark: '#346a84', tint: '73,218,249' },
   ];
   const characters = [
-    { ...colors[0], plate: '#83954c', edge: '#c0c99a', low: '#303826' },
+    { ...colors[0], plate: '#d66542', edge: '#ffbf8f', low: '#51211c' },
     { ...colors[1], plate: '#77a1b9', edge: '#c1e8ef', low: '#243c4f' },
     { light: '#c799ff', bright: '#f3e6ff', dark: '#766092', tint: '190,133,255', plate: '#8d79ad', edge: '#cfbde4', low: '#3c2a50' },
-    { light: '#ff706e', bright: '#ffe1c8', dark: '#974e58', tint: '255,103,97', plate: '#af656b', edge: '#f5ab9e', low: '#512637' },
+    { light:'#ffcc39', bright:'#fff2a0', dark:'#9a5f18', tint:'255,192,24', plate:'#bb8329', edge:'#ffdf71', low:'#412811' },
+  ];
+  const arts = [
+    {name:'炎牙', description:'贴身突进 · 击飞', reach:114, windup:.14, active:.16, recovery:.34, damage:18, speed:720, lift:315},
+    {name:'潮汐', description:'远程气浪 · 牵制', reach:0, windup:.21, active:.09, recovery:.32, damage:14, speed:0, lift:120},
+    {name:'雷闪', description:'高速连击 · 追身', reach:115, windup:.09, active:.31, recovery:.29, damage:6, speed:340, lift:55},
+    {name:'震岳', description:'蓄力重击 · 破防', reach:159, windup:.32, active:.13, recovery:.43, damage:23, speed:125, lift:255}
   ];
   const skills = {
     dash: { duration: .155, speed: 675, cooldown: .74, evade: .079 },
@@ -27,25 +34,80 @@
   const mix = (a, b, k) => a + (b - a) * k;
   const ease = k => k * k * (3 - 2 * k);
   const point = (a, b, k) => [mix(a[0], b[0], k), mix(a[1], b[1], k)];
+  const bladeLengths = { katana: 76, staff: 92, twin: 43 };
+
+  // Each stroke loads, reaches the opponent on the first active frame, then follows through.
+  // A contact key derives its horizontal grip position from the weapon's actual tip.
+  function key(x, y, angle, lean = 0, drop = 0, plant = 0) {
+    return { grip:[x,y], angle, lean, drop, plant };
+  }
+  const strokes = {
+    katana: [
+      [key(-6,-106,-2.24,-9,3,-5), key(0,-69,-.13,13,6,10), key(0,-64,.19,16,8,13), key(37,-55,.67,11,8,12)],
+      [key(3,-42,.98,-5,9,-3), key(0,-67,-.16,12,5,9), key(0,-77,-.34,16,3,12), key(39,-91,-1.09,8,-2,9)],
+    ],
+    staff: [
+      [key(-9,-69,-.13,-12,9,-6), key(0,-69,-.06,17,8,13), key(0,-68,-.01,19,8,16), key(37,-68,-.09,10,7,12)],
+      [key(-5,-55,.06,-9,11,-5), key(0,-61,-.16,17,10,12), key(0,-62,-.20,19,9,15), key(32,-62,-.30,8,6,8)],
+    ],
+    twin: [
+      [key(5,-90,-1.75,-5,2,-3), key(0,-68,-.20,12,4,7), key(0,-59,.23,14,6,9), key(29,-51,.77,6,5,7)],
+      [key(10,-49,.80,-5,7,-3), key(0,-64,-.24,11,5,8), key(0,-71,-.41,13,2,9), key(30,-85,-1.17,5,1,5)],
+    ],
+  };
+  function blendKey(a,b,k) {
+    return {grip:point(a.grip,b.grip,k),angle:mix(a.angle,b.angle,k),
+      lean:mix(a.lean,b.lean,k),drop:mix(a.drop,b.drop,k),plant:mix(a.plant,b.plant,k)};
+  }
+  function contactKey(p,k) {
+    const staff = p.weapon==='staff';
+    const aim = p.aim || 0;
+    const angle = k.angle + aim * .43;
+    const tipX = bladeLengths[p.weapon] + (staff ? 2 : 3);
+    const tipY = staff ? -1 : -7.2;
+    const projectedTip = tipX*Math.cos(angle) - tipY*Math.sin(angle);
+    return key(weapons[p.weapon].reach/FIGHTER_SCALE-projectedTip,
+      k.grip[1]+aim*12,angle,k.lean,k.drop,k.plant);
+  }
+  function activePose(p,frames,progress) {
+    return contactKey(p,blendKey(frames[1],frames[2],ease(clamp(progress,0,1))));
+  }
+  function attackPose(p,t,rest) {
+    const w = weapons[p.weapon], frames = strokes[p.weapon][p.combo%2 ? 0 : 1];
+    const loaded = frames[0], contact = contactKey(p,frames[1]);
+    const loadTime = w.windup * (p.weapon==='staff' ? .61 : .55);
+    if (t < loadTime) return blendKey(rest,loaded,ease(clamp(t/loadTime,0,1)));
+    if (t < w.windup) return blendKey(loaded,contact,ease((t-loadTime)/(w.windup-loadTime)));
+    if (t < w.windup+w.active) {
+      return activePose(p,frames,(t-w.windup)/w.active);
+    }
+    const through = contactKey(p,frames[2]);
+    const recovery = clamp((t-w.windup-w.active)/w.recovery,0,1);
+    const release = frames[3];
+    return recovery<.33 ? blendKey(through,release,ease(recovery/.33))
+      : blendKey(release,rest,ease((recovery-.33)/.67));
+  }
 
   function fighter(i, weapon, charId, skill) {
     return {
       x: i ? 720 : 280, y: GROUND, vx: 0, vy: 0, facing: i ? -1 : 1,
+      energy: 0, artCool: 0, special: false, ex: false, artBuffer: 0, artHeld: false,
+      counter: 0, guardTime: 0, parryCool: 0, hits: 0, streak: 0, chain: 0, strikeIndex: 0,
       hp: 100, weapon: Object.hasOwn(weapons, weapon) ? weapon : 'katana',
       charId: Number.isInteger(charId) && characters[charId] ? charId : i,
       skill: Object.hasOwn(skills, skill) ? skill : i ? 'step' : 'dash',
       attackTime: -1, attackHit: false, combo: 0, guard: false,
       dashTime: 0, dashCool: 0, dashDir: 0, jumpHeld: false, dashHeld: false, attackHeld: false,
       jumpBuffer: 0, dashBuffer: 0, attackBuffer: 0,
-      stun: 0, flash: 0, walk: 0, speed: 0,
+      stun: 0, flash: 0, walk: 0, speed: 0, motion: 0, landing: 0, brace: 0, aim: 0,
     };
   }
 
   function create(weaponIds = ['katana', 'katana'], arena = 0, chars = [0,1], chosenSkills = ['dash','step']) {
     return {
       players: [0,1].map(i => fighter(i, weaponIds[i], chars[i], chosenSkills[i])),
-      scores: [0, 0], round: 1, arena, phase: 'countdown', phaseTime: 2.6,
-      timeLeft: 60, winner: -1, effects: [],
+      scores: [0, 0], round: 1, arena, phase: 'countdown', phaseTime: 2.05,
+      timeLeft: 60, winner: -1, effects: [], waves: [], freeze: 0,
     };
   }
 
@@ -53,10 +115,10 @@
     if (s.winner !== -1) s.round++;
     s.players = s.players.map((p, i) => fighter(i, p.weapon, p.charId, p.skill));
     s.phase = 'countdown';
-    s.phaseTime = 2.6;
+    s.phaseTime = 2.05;
     s.timeLeft = 60;
     s.winner = -1;
-    s.effects = [];
+    s.effects = []; s.waves = []; s.freeze = 0;
   }
 
   function finishRound(s, events) {
@@ -64,61 +126,105 @@
     const win = difference === 0 ? -1 : difference > 0 ? 0 : 1;
     s.winner = win;
     if (win !== -1) s.scores[win]++;
-    s.phase = s.scores.includes(2) ? 'matchover' : 'roundover';
-    s.phaseTime = s.phase === 'roundover' ? 2.15 : 0;
-    s.players.forEach(p => { p.guard = false; p.speed = 0; p.dashTime = 0; });
+    s.phase = 'roundover';
+    s.phaseTime = s.scores.includes(2) ? 1.45 : 2.15;
+    s.players.forEach(p => {
+      p.guard = false; p.speed = 0; p.dashTime = 0; p.motion = 0; p.brace = 0;
+    });
     events.push({ type: 'round', player: win });
   }
 
-  function beginAttack(p, i, events) {
+  function beginAttack(p, target, i, events) {
     p.attackTime = 0;
     p.attackHit = false;
+    p.aim = clamp((target.y-p.y)/80,-1,1);
     p.combo++;
     events.push({ type: 'swing', player: i });
   }
 
-  function moveFighter(p, target, input, dt, i, events) {
-    const w = weapons[p.weapon];
-    const movementSkill = skills[p.skill] || skills.dash;
-    const direction = Number(!!input.right) - Number(!!input.left);
-    const ground = p.y >= GROUND - .01;
-    p.jumpBuffer = input.jump && !p.jumpHeld ? .105 : Math.max(0, (p.jumpBuffer || 0) - dt);
-    p.dashBuffer = input.dash && !p.dashHeld ? .105 : Math.max(0, (p.dashBuffer || 0) - dt);
-    p.attackBuffer = input.attack && !p.attackHeld ? .12 : Math.max(0, (p.attackBuffer || 0) - dt);
+  function bufferPresses(p,input,dt) {
+    p.artBuffer = input.special && !p.artHeld ? .18 : Math.max(0,p.artBuffer-dt);
+    p.artHeld = !!input.special;
+    p.jumpBuffer = input.jump && !p.jumpHeld ? .14 : Math.max(0, (p.jumpBuffer || 0) - dt);
+    p.dashBuffer = input.dash && !p.dashHeld ? .125 : Math.max(0, (p.dashBuffer || 0) - dt);
+    p.attackBuffer = input.attack && !p.attackHeld ? .15 : Math.max(0, (p.attackBuffer || 0) - dt);
     p.jumpHeld = !!input.jump;
     p.dashHeld = !!input.dash;
     p.attackHeld = !!input.attack;
+  }
+
+  function moveFighter(p, target, input, dt, i, events) {
+    const art = arts[p.charId];
+    const w = p.special ? art : weapons[p.weapon];
+    const movementSkill = skills[p.skill] || skills.dash;
+    const direction = Number(!!input.right) - Number(!!input.left);
+    const ground = p.y >= GROUND - .01;
+    bufferPresses(p,input,dt);
     p.dashCool = Math.max(0, p.dashCool - dt);
     p.stun = Math.max(0, p.stun - dt);
     p.flash = Math.max(0, p.flash - dt);
     p.dashTime = Math.max(0, p.dashTime - dt);
-    if (p.attackTime >= w.windup + w.active + w.recovery) p.attackTime = -1;
+    p.artCool = Math.max(0,p.artCool-dt);
+    p.parryCool = Math.max(0,p.parryCool-dt);
+    p.counter = Math.max(0,p.counter-dt);
+    p.streak = Math.max(0,p.streak-dt);
+    if (!p.streak) p.hits=0;
+    const cancel = !p.special && p.attackHit && p.attackTime >= w.windup+w.active;
+    const nextStrike = cancel && p.chain<2 && p.attackBuffer>0;
+    const cancelArt = cancel && p.artBuffer>0 && !p.artCool;
+    if (nextStrike || cancelArt || p.attackTime >= w.windup+w.active+w.recovery) {
+      p.attackTime=-1;
+      p.special=false;
+      p.ex=false;
+      p.chain=nextStrike ? p.chain+1 : 0;
+    }
     const free = p.stun === 0 && p.dashTime === 0 && p.attackTime < 0;
     if (free && Math.abs(target.x - p.x) > 2) p.facing = target.x > p.x ? 1 : -1;
-    p.guard = free && ground && !!input.guard;
+    const dash = p.dashBuffer > 0 && p.dashCool === 0;
+    const jump = p.jumpBuffer > 0 && ground;
+    p.guard = free && ground && !!input.guard && !jump && !dash;
+    p.guardTime = p.guard ? p.guardTime+dt : 0;
+    const braceTarget = p.guard ? 1 : 0;
+    p.brace = mix(p.brace || 0,braceTarget,1-Math.exp(-dt*(p.guard ? 36 : 24)));
     if (free && !p.guard) {
-      if (p.dashBuffer > 0 && p.dashCool === 0) {
+      if (p.artBuffer>0 && !p.artCool) {
+        p.artBuffer=0; p.attackBuffer=0;
+        p.special=true; p.ex=p.energy>=100;
+        if(p.ex) p.energy=0;
+        p.artCool=2.6; p.strikeIndex=0;
+        beginAttack(p,target,i,events);
+        events.push({type:p.ex?'super':'skill',player:i});
+      } else if (dash) {
         p.dashBuffer = 0;
         p.dashTime = movementSkill.duration;
         p.dashCool = movementSkill.cooldown;
         p.dashDir = direction || p.facing;
         events.push({ type: 'dash', player: i });
       } else {
-        if (p.jumpBuffer > 0 && ground) { p.vy = -545; p.jumpBuffer = 0; }
+        if (jump) { p.vy = -545; p.jumpBuffer = 0; }
         if (input.attack || p.attackBuffer > 0) {
           p.attackBuffer = 0;
-          beginAttack(p, i, events);
+          beginAttack(p, target, i, events);
         }
       }
     }
     const mobility = p.stun > 0 ? 0 : p.guard ? .19 : p.attackTime >= 0 ? .39 : 1;
     p.speed = p.dashTime > 0 ? p.dashDir * movementSkill.speed : direction * SPEED * mobility;
+    if (p.special) {
+      const rush = p.attackTime>=art.windup*.55 && p.attackTime<art.windup+art.active;
+      p.speed = rush && Math.abs(target.x-p.x)>48 ? p.facing*art.speed : 0;
+    }
+    p.motion = mix(p.motion || 0,clamp(p.speed*p.facing/SPEED,-1,1),1-Math.exp(-dt*22));
+    p.landing = Math.max(0,(p.landing || 0)-dt);
     p.walk += dt * p.speed * .053 * p.facing;
     p.vx *= Math.exp(-dt * 10);
     p.x = clamp(p.x + (p.speed + p.vx) * dt, 27, 973);
     p.vy += 1450 * dt;
     p.y = Math.min(GROUND, p.y + p.vy * dt);
-    if (p.y >= GROUND) p.vy = 0;
+    if (p.y >= GROUND) {
+      if (!ground && p.vy>125) p.landing = .17;
+      p.vy = 0;
+    }
     if (p.attackTime >= 0) p.attackTime += dt;
   }
 
@@ -133,45 +239,109 @@
     a.x = b.x - sign * 34;
   }
 
-  function connects(p, target) {
+  function contact(p, target) {
     const w = weapons[p.weapon];
     const move = skills[target.skill] || skills.dash;
     const toTarget = (target.x - p.x) * p.facing;
-    return !p.attackHit && p.attackTime >= w.windup && p.attackTime <= w.windup + w.active
-      && toTarget >= -12 && toTarget <= w.reach && Math.abs(p.y - target.y) <= 80
-      && target.dashTime <= move.duration - move.evade;
+    if (p.special) {
+      const art=arts[p.charId];
+      const elapsed=p.attackTime-art.windup;
+      if(elapsed<0 || elapsed>art.active || p.charId===1 || toTarget < -10 ||
+        toTarget>art.reach || Math.abs(p.y-target.y)>95 || target.dashTime>move.duration-move.evade) return null;
+      const index=p.charId===2 ? Math.min(2,Math.floor(elapsed/.10)) : 0;
+      if(index<p.strikeIndex)return null;
+      p.strikeIndex=index+1;
+      return {x:target.x,y:target.y-68,art:true,ex:p.ex};
+    }
+    if (p.attackHit || p.attackTime<w.windup || p.attackTime>w.windup+w.active
+      || toTarget < -12 || toTarget>w.reach || Math.abs(p.y-target.y)>80
+      || target.dashTime>move.duration-move.evade) return null;
+    const frames = strokes[p.weapon][p.combo%2 ? 0 : 1];
+    const pose = activePose(p,frames,(p.attackTime-w.windup)/w.active);
+    const localX = clamp((toTarget-6)/FIGHTER_SCALE,pose.grip[0],w.reach/FIGHTER_SCALE);
+    const y = p.y + (pose.grip[1]+(localX-pose.grip[0])*Math.tan(pose.angle))*FIGHTER_SCALE;
+    if(y < target.y-140 || y > target.y+3) return null;
+    return {x:target.x-p.facing*6, y:clamp(y,target.y-116,target.y-8)};
   }
 
-  function impact(s, i, blocked, events) {
+  function impact(s, i, blocked, at, events) {
     const p = s.players[i], target = s.players[1 - i];
     const w = weapons[p.weapon];
-    p.attackHit = true;
-    const type = blocked ? 'block' : 'hit';
-    const damage = blocked ? (p.weapon === 'staff' ? 3 : 1) : w.damage;
-    target.hp = Math.max(0, target.hp - damage);
+    if(!at.wave) p.attackHit = true;
+    const art=arts[p.charId];
+    const parry=blocked && target.guardTime<=.085 && !target.parryCool;
+    if (parry) {
+      target.counter=.52;
+      target.parryCool=.65;
+      target.energy=Math.min(100,target.energy+24);
+      if(!at.wave){p.stun=.33;p.attackTime=-1;p.special=false;p.ex=false;p.vx=-p.facing*190;}
+    } else if(at.art && p.charId===3) blocked=false;
+    const type = parry?'parry':blocked?'block':'hit';
+    const power=at.art ? Math.round(art.damage*(at.ex?1.65:1)) : w.damage;
+    const chip=at.art ? 3 : p.weapon==='staff' ? 2 : 1;
+    const damage=parry ? 0 : blocked ? chip : power;
+    target.hp=Math.max(0,target.hp-damage);
     target.flash = blocked ? .07 : .16;
-    target.vx = p.facing * (blocked ? 75 : p.weapon === 'staff' ? 245 : 165);
-    if (!blocked) {
-      target.stun = p.weapon === 'staff' ? .23 : .145;
-      target.attackTime = -1;
-      target.guard = false;
+    const facing=at.facing??p.facing;
+    target.vx=facing*(blocked?60:at.art?(p.charId===2?72:355):p.weapon==='staff'?230:145);
+    if(!blocked) {
+      target.stun = at.art ? .26 : p.weapon==='staff' ? .25 : .17;
+      target.attackTime=-1; target.special=false; target.ex=false; target.chain=0;
+      target.guard=false; target.hits=0; target.streak=0;
+      if(at.art)target.vy=-art.lift;
+      p.hits++;p.streak=.74;
+      if(!at.ex)p.energy=Math.min(100,p.energy+Math.min(30,damage*2));
+      target.energy=Math.min(100,target.energy+Math.ceil(damage*1.4));
     }
+    const hitStop = at.ex ? .089 : at.art ? .052 : .035;
+    s.freeze=Math.max(s.freeze,parry ? .085 : blocked ? .017 : hitStop);
     s.effects.push({
-      type, x: target.x - p.facing * 8, y: target.y - 78,
-      facing: p.facing, age: 0, player: i, charId: p.charId, seed: p.combo % 13,
+      type, x: at.x, y: at.y,
+      facing, big:!!at.art, age: 0, player: i, charId: p.charId, seed: p.combo % 13,
     });
     events.push({ type, player: i });
   }
 
+  function updateWaves(s,dt,events) {
+    s.players.forEach((p,i)=>{
+      if(p.special && p.charId===1 && !p.strikeIndex && p.attackTime>=arts[1].windup) {
+        p.strikeIndex=1;
+        s.waves.push({x:p.x+p.facing*25,y:p.y-67,player:i,facing:p.facing,ex:p.ex});
+      }
+    });
+    s.waves=s.waves.filter(w=>{
+      w.x+=dt*(w.ex?680:505)*w.facing;
+      const target=s.players[1-w.player];
+      const skill=skills[target.skill];
+      if(Math.abs(target.x-w.x)<(w.ex?41:26) && w.y>target.y-132 && w.y<target.y+3 &&
+        target.dashTime<=skill.duration-skill.evade) {
+        impact(s,w.player,target.guard && target.facing===-w.facing,{...w,art:true,wave:true},events);
+        return false;
+      }
+      return w.x>=-45 && w.x<=1045;
+    });
+  }
+
   function tick(s, inputs, dt, events) {
+    if(s.freeze>0) {
+      s.freeze=Math.max(0,s.freeze-dt);
+      s.players.forEach((p,i)=>bufferPresses(p,inputs[i]||{},dt));
+      return;
+    }
     for (const e of s.effects) e.age += dt;
     s.effects = s.effects.filter(e => e.age < .31);
     if (s.phase === 'matchover') return;
     if (s.phase !== 'fight') {
+      if (s.phase==='countdown' && s.phaseTime<=.14) {
+        s.players.forEach((p,i)=>bufferPresses(p,inputs[i] || {},dt));
+      }
       s.phaseTime = Math.max(0, s.phaseTime - dt);
       if (s.phaseTime === 0) {
         if (s.phase === 'roundover') newRound(s);
-        else s.phase = 'fight';
+        else {
+          s.phase = 'fight';
+          s.players.forEach(p => { p.jumpHeld=false; p.dashHeld=false; p.attackHeld=false; });
+        }
       }
       return;
     }
@@ -179,11 +349,12 @@
     moveFighter(a, b, inputs[0] || {}, dt, 0, events);
     moveFighter(b, a, inputs[1] || {}, dt, 1, events);
     separate(a, b);
-    const hitA = connects(a, b), hitB = connects(b, a);
+    updateWaves(s,dt,events);
+    const hitA = contact(a, b), hitB = contact(b, a);
     const blockedA = b.guard && b.facing === -a.facing;
     const blockedB = a.guard && a.facing === -b.facing;
-    if (hitA) impact(s, 0, blockedA, events);
-    if (hitB) impact(s, 1, blockedB, events);
+    if (hitA) impact(s, 0, blockedA, hitA, events);
+    if (hitB) impact(s, 1, blockedB, hitB, events);
     s.timeLeft = Math.max(0, s.timeLeft - dt);
     if (a.hp === 0 || b.hp === 0 || s.timeLeft === 0) finishRound(s, events);
   }
@@ -376,9 +547,48 @@
     function trimArmor(){return shade(ctx,-45,-94,20,-50,c.edge,c.plate);}
   }
 
+  const battleMasks = [];
+  function battleMask(ctx,id) {
+    if (!battleMasks[id]) {
+      const surface = typeof OffscreenCanvas==='function' ? new OffscreenCanvas(168,168)
+        : ctx.canvas?.ownerDocument?.createElement('canvas');
+      if (!surface) { drawMask(ctx,id); return; }
+      surface.width=168; surface.height=168;
+      const g=surface.getContext('2d');
+      if (!g) { drawMask(ctx,id); return; }
+      g.translate(84,84); g.scale(1.5,1.5); g.lineJoin='round'; g.lineCap='round';
+      const c=characters[id];
+      if(id===3) shape(g,'M-45 26 Q-57 -23 -27 -44 Q3 -64 45 -17 L36 31 L-29 36 Z',c.dark,c.light,5);
+      disk(g,0,0,39,c.light);
+      disk(g,0,1,37,'#0b0a10');
+      shape(g,'M-31 -15 Q-20 -39 14 -32 Q-12 -30 -31 -15 Z',c.plate);
+      if(id===1)shape(g,'M-39 -13 Q-5 -28 37 -15 L39 -7 Q-16 -16 -39 -3 Z',c.light);
+      if(id===2){
+        shape(g,'M-28 3 L-59 -33 L-39 -24 L-54 -46 L-15 -18 Z',c.dark,c.light,2);
+        disk(g,-33,4,14,c.light);disk(g,-33,4,10,'#181027');
+      }
+      g.shadowBlur=10;g.shadowColor=c.light;
+      shape(g,'M-12 -5 L19 12 L7 11 Z M24 11 L37 0 L33 9 Z',c.light);
+      shape(g,'M1 3 L17 11 L9 10 Z M27 10 L35 4 L32 9 Z','#fff');
+      g.shadowBlur=0;
+      battleMasks[id]=surface;
+    }
+    ctx.drawImage(battleMasks[id],-56,-56,112,112);
+  }
+
+  // Place elbows and knees with fixed bone lengths, including a straightened limb at full reach.
+  function joint(root,end,upper,lower,bend) {
+    const dx=end[0]-root[0],dy=end[1]-root[1];
+    const distance=Math.max(.01,Math.hypot(dx,dy));
+    const axis=clamp((distance*distance+upper*upper-lower*lower)/(2*distance),0,upper);
+    const side=Math.sqrt(Math.max(0,upper*upper-axis*axis))*bend;
+    return [root[0]+(dx*axis-dy*side)/distance,root[1]+(dy*axis+dx*side)/distance];
+  }
+
   function jointLimb(ctx, coords, width, c, rear = false) {
-    const rim = rear ? '#544f69' : c.dark;
-    path(ctx, coords, rim, width + 2.3);
+        width *= 1.18;
+    const rim = rear ? '#71667b' : c.plate;
+    path(ctx, coords, rim, width + 2.4);
     path(ctx, coords, rear ? '#1b1928' : '#171625', width);
     const a = coords[0], b = coords[1];
     const edgeA = point(a, b, .72), edgeB = point(a, b, .93);
@@ -397,16 +607,16 @@
     if (staff) {
       path(ctx, [[-42, 0], [length, 0]], '#252533', 7);
       path(ctx, [[-44, -1], [length + 2, -1]], c.dark, 3.5);
-      ctx.shadowColor = c.light; ctx.shadowBlur = 10;
+      path(ctx, [[-45,-1],[-31,-1]], 'rgba('+c.tint+',.22)', 9);
+      path(ctx, [[length-17,-1],[length+2,-1]], 'rgba('+c.tint+',.22)', 10);
       path(ctx, [[-45, -1], [-31, -1]], c.light, 4.5);
       path(ctx, [[length - 17, -1], [length + 2, -1]], c.light, 4.5);
-      ctx.shadowBlur = 0;
+      path(ctx, [[length-14,-2],[length+1,-2]], c.bright, 1.6);
       for (const x of [-12, -6, 0, 6, 12]) path(ctx, [[x, -3], [x + 2, 2]], '#777585', 1.5);
     } else {
       const tip = length;
-      ctx.shadowColor = c.light; ctx.shadowBlur = 13;
+      path(ctx, [[11,.2],[tip-12,-1.8],[tip,-6]], 'rgba('+c.tint+',.17)', 10);
       poly(ctx, [[10, -2], [tip - 13, -4.1], [tip + 3, -7.2], [tip - 11, 1.8], [9, 3]], c.light);
-      ctx.shadowBlur = 0;
       path(ctx, [[12, -1.6], [tip - 13, -3.6], [tip, -6.1]], c.bright, 1.75);
       path(ctx, [[11, -2.7], [tip - 19, -4.7]], 'rgba(255,255,255,.6)', 1);
       path(ctx, [[-11, 0], [8, 0]], '#272437', 5.5);
@@ -426,18 +636,104 @@
     path(ctx, [[x-8,y-1],[x-19,y-1],[x-31,y-4-gust]], c.bright, 1);
   }
 
-  function renderFighter(ctx, p, i, time, attract, phase, winner) {
+  function weaponPoint(pose,length,offset) {
+    const cs=Math.cos(pose.angle), sn=Math.sin(pose.angle);
+    return [pose.grip[0]+length*cs-offset*sn,pose.grip[1]+length*sn+offset*cs];
+  }
+
+  function strokeTrail(ctx,p,t,rest,c) {
+    const w=weapons[p.weapon];
+    const start=w.windup*.6, end=w.windup+w.active+.07;
+    if (t<start || t>end) return;
+    const fade=clamp((end-t)/.07,0,1);
+    const len=bladeLengths[p.weapon], staff=p.weapon==='staff';
+    const span = staff ? .073 : p.weapon==='twin' ? .047 : .083;
+    const past=Math.max(start,t-span);
+    const outer=[], inner=[];
+    for(let i=0;i<6;i++){
+      const sample=attackPose(p,mix(past,t,i/5),rest);
+      outer.push(weaponPoint(sample,len+2,staff?-1:-6));
+      inner.push(weaponPoint(sample,staff?len-14:len*.45,staff?3:0));
+    }
+    ctx.save(); ctx.globalAlpha=fade;
+    poly(ctx,outer.concat(inner.reverse()),'rgba('+c.tint+',.23)');
+    path(ctx,outer,'rgba('+c.tint+',.78)',staff?2.5:2);
+    if(staff){
+      const tip=outer[5];
+      path(ctx,[[outer[1][0]-6,outer[1][1]+4],[tip[0]-3,tip[1]+4]],'rgba('+c.tint+',.46)',1.4);
+    }
+    ctx.restore();
+  }
+
+  function impactPoseTime(p,fx) {
+    if (!fx || fx.age>=.12) return p.attackTime;
+    // Hold the drawn point of contact briefly, then catch up. The match clock, inputs,
+    // hit windows and movement all keep running during this visual emphasis.
+    const hold = fx.type==='block' ? .018 : p.weapon==='staff' ? .042 : p.weapon==='twin' ? .022 : .032;
+    const lag = fx.age<hold ? fx.age : hold*(1-ease((fx.age-hold)/(.12-hold)));
+    return Math.max(0,p.attackTime-lag);
+  }
+
+  function artPose(p,rest) {
+    const art=arts[p.charId], t=p.attackTime;
+    const load=key(-9,-105,-2.45,-15,12,-7);
+    const arc=clamp((t-art.windup)/art.active,0,1);
+    const turns=[.48-1.66*arc,-.08,Math.sin(arc*Math.PI*6)*.68,-1.15+1.56*arc];
+    const strike=key(46,-66+turns[p.charId]*28,turns[p.charId],21,8,14);
+    if(t<art.windup*.65)return blendKey(rest,load,t/(art.windup*.65));
+    if(t<art.windup)return blendKey(load,strike,(t/art.windup-.65)/.35);
+    return blendKey(strike,rest,ease(clamp((t-art.windup-art.active)/art.recovery,0,1)));
+  }
+
+  function drawArt(ctx,p,c) {
+    const art=arts[p.charId], t=p.attackTime-art.windup;
+    ctx.save();
+    if(t<0) {
+      halo(ctx,0,-65,82,101,c.tint,.72);
+      for(let n=0;n<10;n++){
+        const a=n*.628+t*3, r=29-155*t;
+        path(ctx,[[Math.cos(a)*r,Math.sin(a)*r-65],[Math.cos(a)*(r+18),Math.sin(a)*(r+18)-65]],c.bright,1.6);
+      }
+    } else if(t<art.active+.14) {
+      ctx.globalAlpha=clamp(1-(t-art.active)/.14,0,1);
+      ctx.shadowColor=c.light;ctx.shadowBlur=p.ex?24:11;
+      if(p.charId===2) {
+        for(let j=0;j<3;j++){
+          const z=Math.sin(t*55+j)*26;
+          path(ctx,[[-40,-32-j*23],[36,-58+z],[59,-51-z],[111,-93+z]],c.light,5);
+          path(ctx,[[-40,-32-j*23],[36,-58+z],[59,-51-z],[111,-93+z]],'#fff',1.6);
+        }
+      } else if(p.charId!==1) {
+        const r=art.reach*.92;
+        ctx.scale(1,p.charId===3?1:-1);
+        ctx.translate(0,p.charId===3?-62:62);
+        for(let j=0;j<3;j++){
+          ctx.beginPath();
+          ctx.moveTo(-60,-85+j*9);
+          ctx.bezierCurveTo(r,-148,r+51,8,r*.46,56);
+          ctx.quadraticCurveTo(r+59,-31-j*9,-60,-85+j*9);
+          ctx.fillStyle=[c.light,c.bright,'#fff'][j];ctx.fill();
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  function renderFighter(ctx, p, i, time, attract, phase, winner, impactFx) {
     const id = Number.isInteger(p.charId) && characters[p.charId] ? p.charId : i;
-    const c = characters[id], airborne = p.y < GROUND - 1;
+    const c = characters[id];
     const fighting = phase === 'fight' && !attract;
-    const moved = fighting && Math.abs(p.speed) > 40 && p.dashTime === 0;
-    const walk = moved && !airborne ? Math.sin(p.walk) : 0;
+    const ended = !attract && (phase==='matchover' || phase==='roundover');
+    const losing = ended && (p.hp===0 || (winner>=0 && winner!==i));
+    const won = ended && winner===i;
+    const airborne = !ended && p.y < GROUND-1;
+    const motion = fighting ? (p.motion ?? clamp(p.speed*p.facing/SPEED,-1,1)) : 0;
+    const moved = Math.abs(motion)>.14;
     const breath = Math.sin(time * 2.55 + i * 2.6);
-    const weight = attract ? 1.20 : 1.06;
-    const losing = !attract && (phase === 'matchover' || phase === 'roundover') && winner !== i && winner >= 0;
-    const guard = fighting && p.guard, dashing = fighting && p.dashTime > 0;
-    const hurt = fighting && p.stun > 0;
-    const x = p.x, footY = p.y;
+    const weight = attract ? 1.20 : FIGHTER_SCALE;
+    const guard = fighting && p.guard, brace = fighting ? (p.brace ?? Number(guard)) : 0;
+    const dashing = fighting && p.dashTime > 0;
+    const x = p.x, footY = ended ? GROUND : p.y;
     const height = GROUND - footY;
     halo(ctx, x, GROUND + 2.5, 80 - Math.min(height * .22, 30), 11, c.tint, .23);
     ctx.save();
@@ -456,76 +752,78 @@
     ctx.scale(weight * p.facing, weight);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    const bob = breath * 1.25 + Math.abs(walk) * 2;
-    const crouch = losing ? 21 : guard ? 9 : dashing ? 13 : 0;
-    const recoil = hurt ? Math.min(1,p.stun/.14) : 0;
-    const lean = hurt ? -14*recoil : dashing ? 20 : guard ? -2 : 0;
-    const hip = [-1 + lean * .3, -47 + bob + crouch];
-    const shoulder = [6 + lean, -85 + bob + crouch];
-    const neck = [shoulder[0] + .5, shoulder[1] - 3];
-    const head = [neck[0] + 2, neck[1] - 16];
-    let backKnee = [-24 - walk * 10, -23 + bob + crouch * .45];
-    let backFoot = [-45 - walk * 18, -2 - Math.max(0,-walk) * 12];
-    let frontKnee = [30 + walk * 10, -35 + bob + crouch * .55];
-    let frontFoot = [39 + walk * 18, -2 - Math.max(0,walk) * 12];
-    if (airborne) {
-      backKnee = [-21, -33]; backFoot = [-42, -21];
-      frontKnee = [31, -49]; frontFoot = [27, -23];
+    const stride = !airborne && !dashing ? Math.abs(motion) : 0;
+    const strideX = Math.sin(p.walk)*stride, lift = Math.cos(p.walk)*motion;
+    const land = fighting ? clamp((p.landing || 0)/.17,0,1) : 0;
+    const sink = Math.sin(Math.PI*land)*8;
+    const bob = ended ? 0 : breath*1.20 + Math.abs(Math.sin(p.walk*2))*stride*2.2;
+    const recoil = fighting && p.stun>0 ? clamp(p.stun/.14,0,1) : 0;
+    const guardHit = guard ? clamp(p.flash/.07,0,1) : 0;
+    const dashLean = dashing ? p.dashDir*p.facing : 0;
+    const rising = airborne ? clamp(-p.vy/500,-1,1) : 0;
+    const twin = p.weapon==='twin', staff = p.weapon==='staff';
+    const active = !attract && !losing && p.attackTime>=0;
+    const rearStrike = active && !p.special && twin && p.combo%2===0;
+    const idleLean = 5*motion + 15*dashLean - 18*recoil - brace*(3+3*guardHit);
+    const idleDrop = sink + 8*brace + 10*Math.abs(dashLean) + recoil*2 + bob;
+    const raised = i===1 && !staff;
+    const leadRest = key((raised?26:33)+idleLean, (raised?-74:-58)+idleDrop,
+      staff ? -.56 : raised ? -1.04 : -.53, idleLean,idleDrop);
+    const rearRest = key((twin?3:-14)+idleLean, (twin?-69:-57)+idleDrop, -2.04,idleLean,idleDrop);
+    const rest = rearStrike ? rearRest : leadRest;
+    const poseTime = active && !p.special ? impactPoseTime(p,impactFx) : 0;
+    const pose = active && p.special ? artPose(p,rest) : active ? attackPose(p,poseTime,rest) : rest;
+    const lean = losing ? -10 : pose.lean;
+    const drop = losing ? 28 : pose.drop;
+    const load = pose.plant;
+    const hip = [-1+lean*.30+strideX*2,-47+drop];
+    const shoulder = [6+lean,-85+drop+Math.abs(lean)*.13];
+    const neck = [shoulder[0]+.5,shoulder[1]-3];
+    const head = [neck[0]+2-recoil*4+(losing?5:0),neck[1]-16+(losing?5:0)];
+    let backFoot = [-40-strideX*25-load*.38,-2-Math.max(0,-lift)*14];
+    let frontFoot = [34+strideX*23+load,-2-Math.max(0,lift)*15];
+    if(airborne) {
+      backFoot=[-38-rising*5,-14-rising*9];
+      frontFoot=[29+rising*3,-21-rising*16];
+    } else if(dashing) {
+      backFoot=[-46,-4]; frontFoot=[38,-5];
+    } else if(losing) {
+      backFoot=[-41,-2]; frontFoot=[29,-2];
     }
-    if (losing) {
-      backKnee = [-23, -4]; backFoot = [-42, -3]; frontKnee = [17,-27]; frontFoot=[34,-2];
+    const backKnee = losing ? [-19,-4] : joint(hip,backFoot,33,33,-1);
+    const frontKnee = joint(hip,frontFoot,32,32,-1);
+    let frontPalm=rearStrike ? point(leadRest.grip,[13+lean,-69+drop],Math.min(1,Math.abs(load)*.08)) : pose.grip;
+    let theta=rearStrike ? leadRest.angle-.8*Math.min(1,Math.abs(load)*.08) : pose.angle;
+    let backPalm=rearStrike ? pose.grip : [rearRest.grip[0] - load*.42, rearRest.grip[1]+load*.2];
+    let backTheta=rearStrike ? pose.angle : rearRest.angle+breath*.05;
+    if (!active) {
+      frontPalm=point(frontPalm,[25-guardHit*5,-64+sink+bob],brace);
+      theta=mix(theta,-1.34,brace);
+      backPalm=point(backPalm,[16,-72+sink+bob],brace);
+      backTheta=mix(backTheta,-.75,brace);
+      if(losing){frontPalm=[18,-22];theta=.27;backPalm=[-28,-23];backTheta=-2.87;}
+      else if(won){frontPalm=[26,-81];theta=-.91;}
     }
-    const highStance = i === 1 && p.weapon !== 'staff';
-    let frontPalm = highStance ? [25 + lean, -74 + bob + crouch] : [34 + lean, -55 + bob + crouch];
-    let foreElbow = highStance ? [33 + lean, -65+bob+crouch] : [16+lean,-53+bob+crouch];
-    let backPalm = [-16 + lean, -57 + bob + crouch];
-    let backElbow = [-27 + lean, -65 + bob + crouch];
-    let theta = highStance ? -1.12 : -.51;
-    if (p.weapon === 'staff') theta = -.60;
-    if (p.weapon === 'twin') theta -= .12;
-    if (guard) {
-      frontPalm = [25,-68+crouch+bob]; foreElbow = [13,-53+crouch+bob]; theta = -1.24;
-      backPalm = [20,-78+crouch+bob]; backElbow = [-4,-64+crouch+bob];
-    }
-    if (losing) { frontPalm = [27,-35]; foreElbow = [9,-34]; theta = .27; }
-    const active = !attract && !losing && p.attackTime >= 0;
-    const w = weapons[p.weapon];
-    let swing = -1;
-    if (active) {
-      const tp = p.attackTime;
-      const overhead = p.combo % 2 === 1;
-      const windPalm = overhead ? [-7,-108] : [7,-44];
-      const endPalm = overhead ? [47,-65] : [42,-91];
-      const windElbow = overhead ? [-16,-89] : [-12,-59];
-      const endElbow = overhead ? [25,-70] : [20,-76];
-      const windTheta = overhead ? -2.25 : .62;
-      const endTheta = overhead ? -.01 : -1.02;
-      const thrust = p.weapon === 'staff';
-      const aPalm = thrust ? [-4,-64] : windPalm;
-      const bPalm = thrust ? [51,-69] : endPalm;
-      const aTheta = thrust ? -.17 : windTheta;
-      const bTheta = thrust ? -.12 : endTheta;
-      if (tp < w.windup) {
-        const k = ease(tp / w.windup);
-        frontPalm=point(frontPalm,aPalm,k); foreElbow=point(foreElbow,windElbow,k);
-        theta=mix(theta,aTheta,k);
-      } else if (tp < w.windup + w.active) {
-        swing = (tp - w.windup) / w.active;
-        const k = ease(swing);
-        frontPalm=point(aPalm,bPalm,k); foreElbow=point(windElbow,endElbow,k);
-        theta=mix(aTheta,bTheta,k);
-      } else {
-        const k = ease(clamp((tp-w.windup-w.active) / w.recovery, 0, 1));
-        frontPalm=point(bPalm,frontPalm,k); foreElbow=point(endElbow,foreElbow,k);
-        theta=mix(bTheta,theta,k);
+    if(staff) backPalm=[frontPalm[0]-Math.cos(theta)*27,frontPalm[1]-Math.sin(theta)*27];
+    const foreElbow=joint(shoulder,frontPalm,23,24,1);
+    const backElbow=joint(shoulder,backPalm,22,23,1);
+    if(land>0 && !airborne) {
+      for (const direction of [-1,1]) {
+        const drift = 29 + (1-land)*28;
+        path(ctx,[[direction*drift,-2],[direction*(drift+land*13),-3-land*2]],
+          'rgba('+c.tint+','+(land*.55)+')',1.9);
       }
+    }
+    if(active && !ended) {
+      if(p.special) drawArt(ctx,p,c);
+      else strokeTrail(ctx,p,poseTime,rest,c);
     }
     // Far limbs, cloth, and near limbs overlap in the order of a side-on fighting stance.
     jointLimb(ctx, [hip, backKnee, backFoot], 8.2, c, true);
     path(ctx, [backFoot, [backFoot[0]-7, backFoot[1]+1]], '#282637', 6.6);
     jointLimb(ctx, [shoulder, backElbow, backPalm], 6.8, c, true);
     band(ctx, backElbow, backPalm, .65, .79, 7.1, c.dark);
-    if (p.weapon === 'twin') blade(ctx, backPalm, -2.8 + breath * .04, 42, c);
+    if (twin) blade(ctx,backPalm,backTheta,bladeLengths.twin,c);
     if (id===0 || id===1) {
       ctx.save();
       if(id===1){ctx.translate(neck[0],neck[1]);ctx.rotate(-.30);ctx.scale(1.16,.78);ctx.translate(-neck[0],-neck[1]);}
@@ -560,29 +858,23 @@
       shape(ctx,'M-13 -2 L0 3 L9 0 L4 6 L-2 8 L-8 5 Z',c.dark);
     }
     ctx.restore();
-    ctx.save(); ctx.translate(...head); ctx.scale(.37,.37);
-    drawMask(ctx,id); ctx.restore();
-    if (swing >= 0 && p.weapon !== 'staff') {
-      const dir = p.combo % 2 === 1 ? -1 : 1;
-      const len = p.weapon === 'katana' ? 79 : 44;
-      ctx.save(); ctx.translate(...frontPalm);
-      const tail = theta + dir * (.30 + Math.sin(Math.PI * swing) * .84);
-      ctx.beginPath(); ctx.moveTo(Math.cos(theta)*15,Math.sin(theta)*15);
-      ctx.arc(0,0,len,theta,tail,dir < 0);
-      ctx.quadraticCurveTo(Math.cos(tail)*44,Math.sin(tail)*44,Math.cos(theta)*15,Math.sin(theta)*15);
-      ctx.fillStyle = 'rgba('+c.tint+',.23)'; ctx.fill();
-      ctx.beginPath(); ctx.arc(0,0,len,theta,tail,dir < 0);
-      ctx.strokeStyle='rgba('+c.tint+',.64)'; ctx.lineWidth=1.4; ctx.stroke(); ctx.restore();
-    }
-    const len = p.weapon === 'katana' ? 82 : p.weapon === 'staff' ? 94 : 47;
-    blade(ctx, frontPalm, theta, len, c, p.weapon === 'staff');
+    ctx.save(); ctx.translate(...head);
+    ctx.rotate(losing ? .44 : .008*lean - .19*recoil);
+    ctx.scale(.38,.38);
+    battleMask(ctx,id); ctx.restore();
+    blade(ctx,frontPalm,theta,bladeLengths[p.weapon],c,staff);
     jointLimb(ctx, [shoulder, foreElbow, frontPalm], 7.65, c);
     band(ctx, foreElbow,frontPalm,.45,.57,8.1,c.dark);
     band(ctx, foreElbow,frontPalm,.70,.79,8.0,c.light);
     disk(ctx, frontPalm[0],frontPalm[1],4.4,'#222033');
-    if (guard) {
-      ctx.beginPath(); ctx.arc(11,-63+crouch,41,-.99,.91);
-      ctx.strokeStyle='rgba('+c.tint+',.59)'; ctx.lineWidth=2; ctx.stroke();
+    if (brace>.06) {
+      const arcX=10-guardHit*4, arcY=-62+sink;
+      ctx.beginPath(); ctx.arc(arcX,arcY,41,-.99,.91);
+      ctx.strokeStyle='rgba('+c.tint+','+(brace*.68)+')'; ctx.lineWidth=2.4+guardHit*2; ctx.stroke();
+      if(guardHit>0){
+        ctx.beginPath();ctx.arc(arcX,arcY,45,-.78,.70);
+        ctx.strokeStyle='rgba(239,255,255,'+guardHit+')';ctx.lineWidth=1.8;ctx.stroke();
+      }
     }
     if (fighting && p.flash > 0) halo(ctx, shoulder[0], shoulder[1]+15, 34, 40, '255,244,217', .38 * p.flash/.16);
     ctx.restore();
@@ -590,10 +882,11 @@
 
   function sparks(ctx, effect) {
     const k = effect.age / .31, c = characters[effect.charId] || colors[effect.player];
-    const blocked = effect.type === 'block';
+    const blocked = effect.type !== 'hit';
     ctx.save();
     ctx.translate(effect.x, effect.y);
-    ctx.scale(effect.facing, 1);
+    const size=effect.big?1.65:1;
+    ctx.scale(effect.facing*size,size);
     ctx.globalAlpha = 1 - k;
     halo(ctx, 0, 0, (1 - k) * 28 + 1, (1 - k) * 22 + 1, c.tint, .61);
     if(!blocked && k < .36) {
@@ -617,7 +910,11 @@
 
   function draw(ctx, s, time = 0, attract = false) {
     ctx.save();
-    for (let i = 0; i < 2; i++) renderFighter(ctx,s.players[i],i,time,attract,s.phase,s.winner);
+    for (let i = 0; i < 2; i++) {
+      const p=s.players[i];
+      const fx=p.attackHit ? s.effects.find(e=>e.player===i && e.seed===p.combo%13) : null;
+      renderFighter(ctx,p,i,time,attract,s.phase,s.winner,fx);
+    }
     if (attract || s.phase === 'countdown' || s.phase === 'fight') {
       for (let i = 0; i < 2; i++) {
         const p = s.players[i], c = colors[i];
@@ -635,9 +932,18 @@
         ctx.restore();
       }
     }
-    for (const e of s.effects) sparks(ctx,e);
+    if(s.phase==='fight')for(const wave of s.waves) {
+      ctx.save();ctx.translate(wave.x,wave.y);
+      const size=wave.ex?1.45:1;
+      ctx.scale(wave.facing*size,size);
+      halo(ctx,0,0,61,42,'31,218,255',.9);
+      shape(ctx,'M-65 -14 Q21 -45 24 1 Q17 39 -63 14 L-22 4 L-50 -2 L-10 -5 Z','#0dd9ff','#cffaff',2);
+      shape(ctx,'M-45 -8 Q24 -18 15 3 Q9 14 -30 8 L-6 1 Z','#fff');
+      ctx.restore();
+    }
+    if(s.phase!=='matchover') for (const e of s.effects) sparks(ctx,e);
     ctx.restore();
   }
 
-  window.ArenaCombat = { create, step, draw, weapons, drawPortrait };
+  window.ArenaCombat = { create, step, draw, weapons, skills, arts, drawPortrait };
 })();
